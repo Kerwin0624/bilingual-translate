@@ -6,14 +6,20 @@ import { fileURLToPath } from 'node:url';
 
 const root = path.dirname(fileURLToPath(import.meta.url));
 const e2e = process.argv.includes('--e2e');
+const safari = process.argv.includes('--safari');
 const watch = process.argv.includes('--watch');
-const outdir = path.join(root, e2e ? 'dist-e2e' : 'dist');
+const outdir = path.join(root, safari ? 'dist-safari' : e2e ? 'dist-e2e' : 'dist');
 
 async function copyStatic() {
   await mkdir(outdir, { recursive: true });
   const manifest = JSON.parse(await readFile(path.join(root, 'src/manifest.json'), 'utf8'));
   if (e2e) {
     manifest.host_permissions = [...(manifest.host_permissions ?? []), 'http://127.0.0.1/*', 'http://localhost/*'];
+  }
+  if (safari) {
+    // Safari 不支持模块类型后台，也不支持键盘快捷键（iOS 没有键盘命令）
+    if (manifest.background) delete manifest.background.type;
+    delete manifest.commands;
   }
   await writeFile(path.join(outdir, 'manifest.json'), JSON.stringify(manifest, null, 2));
   for (const [from, to] of [

@@ -71,6 +71,7 @@
   "scripts": {
     "build": "node build.mjs",
     "build:e2e": "node build.mjs --e2e",
+    "build:safari": "node build.mjs --safari && node scripts/safari-sync.mjs",
     "dev": "node build.mjs --watch",
     "typecheck": "tsc --noEmit",
     "test": "node --experimental-strip-types --test tests/*.test.ts",
@@ -118,14 +119,20 @@ import { fileURLToPath } from 'node:url';
 
 const root = path.dirname(fileURLToPath(import.meta.url));
 const e2e = process.argv.includes('--e2e');
+const safari = process.argv.includes('--safari');
 const watch = process.argv.includes('--watch');
-const outdir = path.join(root, e2e ? 'dist-e2e' : 'dist');
+const outdir = path.join(root, safari ? 'dist-safari' : e2e ? 'dist-e2e' : 'dist');
 
 async function copyStatic() {
   await mkdir(outdir, { recursive: true });
   const manifest = JSON.parse(await readFile(path.join(root, 'src/manifest.json'), 'utf8'));
   if (e2e) {
     manifest.host_permissions = [...(manifest.host_permissions ?? []), 'http://127.0.0.1/*', 'http://localhost/*'];
+  }
+  if (safari) {
+    // Safari 不支持模块类型后台，也不支持键盘快捷键（iOS 没有键盘命令）
+    if (manifest.background) delete manifest.background.type;
+    delete manifest.commands;
   }
   await writeFile(path.join(outdir, 'manifest.json'), JSON.stringify(manifest, null, 2));
   for (const [from, to] of [
@@ -2615,13 +2622,15 @@ chrome.action.onClicked.addListener(() => {
   void chrome.runtime.openOptionsPage();
 });
 
-chrome.commands.onCommand.addListener((command) => {
-  if (command !== 'toggle-translate') return;
-  void chrome.tabs.query({ active: true, currentWindow: true }).then(([tab]) => {
-    if (tab?.id === undefined) return;
-    void chrome.tabs.sendMessage(tab.id, { type: 'toggle' }).catch(() => {});
+if (chrome.commands?.onCommand) {
+  chrome.commands.onCommand.addListener((command) => {
+    if (command !== 'toggle-translate') return;
+    void chrome.tabs.query({ active: true, currentWindow: true }).then(([tab]) => {
+      if (tab?.id === undefined) return;
+      void chrome.tabs.sendMessage(tab.id, { type: 'toggle' }).catch(() => {});
+    });
   });
-});
+}
 
 ```
 
@@ -2772,7 +2781,7 @@ const RING_C = 2 * Math.PI * RING_R;
 const CSS = `
 :host { all: initial; }
 .w {
-  position: fixed; z-index: 2147483647; right: 20px; bottom: 24px;
+  position: fixed; z-index: 2147483647; right: 20px; bottom: calc(24px + env(safe-area-inset-bottom, 0px));
   display: flex; flex-direction: column; align-items: flex-end; gap: 10px;
   font-family: -apple-system, BlinkMacSystemFont, "PingFang SC", "Microsoft YaHei", "Noto Sans CJK SC", sans-serif;
   color: #f2f4f7; pointer-events: none;
@@ -3766,8 +3775,20 @@ async function refreshUsage(): Promise<void> {
 
 async function ensureHostPermission(baseUrl: string): Promise<boolean> {
   const origin = `${new URL(baseUrl).origin}/*`;
-  if (await chrome.permissions.contains({ origins: [origin] })) return true;
-  return chrome.permissions.request({ origins: [origin] });
+  const permissions = (chrome as unknown as {
+    permissions?: {
+      contains(p: { origins: string[] }): Promise<boolean>;
+      request(p: { origins: string[] }): Promise<boolean>;
+    };
+  }).permissions;
+  // Safari 不提供运行时主机权限：清单里声明的 host_permissions 直接生效
+  if (!permissions) return true;
+  try {
+    if (await permissions.contains({ origins: [origin] })) return true;
+    return await permissions.request({ origins: [origin] });
+  } catch {
+    return true;
+  }
 }
 
 async function save(): Promise<boolean> {
@@ -4327,6 +4348,16 @@ console.log(out);
 - API Key 只存在本机浏览器里，只发往设置里填写的基址；Chrome 不加密扩展存储，同机其他扩展理论上可读。
 - 页面正文会发送到 MiniMax 接口。合同、报价等敏感页面请加入「不显示悬浮窗」名单。
 - 思考 token 按输出计费；思考强度越高越慢、越贵。
+
+## iOS（Safari 扩展）
+
+工程在 `safari/BilingualTranslate/BilingualTranslate.xcodeproj`，由 Apple 官方转换器从 Chrome 扩展生成。
+
+```bash
+npm run build:safari   # 构建 dist-safari 并同步到 Xcode 工程的扩展资源目录
+```
+
+在 Xcode 里打开工程 → Signing & Capabilities 选你的 Apple ID 作为 Team → 选 iPhone → Run；手机上到「设置 → 通用 → VPN 与设备管理」信任一次，再到「设置 → Safari → 扩展」启用。免费 Apple ID 签名的 App 7 天后过期，需重新签名。
 
 ## 开发
 

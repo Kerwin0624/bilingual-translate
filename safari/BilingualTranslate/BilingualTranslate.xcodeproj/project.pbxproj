@@ -1,0 +1,632 @@
+// !$*UTF8*$!
+{
+	archiveVersion = 1;
+	classes = {
+	};
+	objectVersion = 77;
+	objects = {
+
+/* Begin PBXBuildFile section */
+		38391E7030BDEE0C00C9222B /* AppDelegate.swift in Sources */ = {isa = PBXBuildFile; fileRef = 38391E6F30BDEE0C00C9222B /* AppDelegate.swift */; };
+		38391E7430BDEE0C00C9222B /* Main.html in Resources */ = {isa = PBXBuildFile; fileRef = 38391E7230BDEE0C00C9222B /* Main.html */; };
+		38391E7630BDEE0C00C9222B /* Icon.png in Resources */ = {isa = PBXBuildFile; fileRef = 38391E7530BDEE0C00C9222B /* Icon.png */; };
+		38391E7830BDEE0C00C9222B /* Style.css in Resources */ = {isa = PBXBuildFile; fileRef = 38391E7730BDEE0C00C9222B /* Style.css */; };
+		38391E7A30BDEE0C00C9222B /* SceneDelegate.swift in Sources */ = {isa = PBXBuildFile; fileRef = 38391E7930BDEE0C00C9222B /* SceneDelegate.swift */; };
+		38391E7C30BDEE0C00C9222B /* ViewController.swift in Sources */ = {isa = PBXBuildFile; fileRef = 38391E7B30BDEE0C00C9222B /* ViewController.swift */; };
+		38391E7F30BDEE0C00C9222B /* LaunchScreen.storyboard in Resources */ = {isa = PBXBuildFile; fileRef = 38391E7D30BDEE0C00C9222B /* LaunchScreen.storyboard */; };
+		38391E8230BDEE0C00C9222B /* Main.storyboard in Resources */ = {isa = PBXBuildFile; fileRef = 38391E8030BDEE0C00C9222B /* Main.storyboard */; };
+		38391E8A30BDEE0D00C9222B /* BilingualTranslate Extension.appex in Embed Foundation Extensions */ = {isa = PBXBuildFile; fileRef = 38391E8930BDEE0D00C9222B /* BilingualTranslate Extension.appex */; settings = {ATTRIBUTES = (RemoveHeadersOnCopy, ); }; };
+		38391E8F30BDEE0D00C9222B /* SafariWebExtensionHandler.swift in Sources */ = {isa = PBXBuildFile; fileRef = 38391E8E30BDEE0D00C9222B /* SafariWebExtensionHandler.swift */; };
+		38391E9130BDEE0D00C9222B /* Assets.xcassets in Resources */ = {isa = PBXBuildFile; fileRef = 38391E8330BDEE0D00C9222B /* Assets.xcassets */; };
+		38391EA430BDEE0D00C9222B /* content.css in Resources */ = {isa = PBXBuildFile; fileRef = 38391E9C30BDEE0D00C9222B /* content.css */; };
+		38391EA530BDEE0D00C9222B /* background.js in Resources */ = {isa = PBXBuildFile; fileRef = 38391E9D30BDEE0D00C9222B /* background.js */; };
+		38391EA630BDEE0D00C9222B /* options.js in Resources */ = {isa = PBXBuildFile; fileRef = 38391E9E30BDEE0D00C9222B /* options.js */; };
+		38391EA730BDEE0D00C9222B /* icons in Resources */ = {isa = PBXBuildFile; fileRef = 38391E9F30BDEE0D00C9222B /* icons */; };
+		38391EA830BDEE0D00C9222B /* manifest.json in Resources */ = {isa = PBXBuildFile; fileRef = 38391EA030BDEE0D00C9222B /* manifest.json */; };
+		38391EA930BDEE0D00C9222B /* options.html in Resources */ = {isa = PBXBuildFile; fileRef = 38391EA130BDEE0D00C9222B /* options.html */; };
+		38391EAA30BDEE0D00C9222B /* content.js in Resources */ = {isa = PBXBuildFile; fileRef = 38391EA230BDEE0D00C9222B /* content.js */; };
+		38391EAB30BDEE0D00C9222B /* options.css in Resources */ = {isa = PBXBuildFile; fileRef = 38391EA330BDEE0D00C9222B /* options.css */; };
+/* End PBXBuildFile section */
+
+/* Begin PBXContainerItemProxy section */
+		38391E8B30BDEE0D00C9222B /* PBXContainerItemProxy */ = {
+			isa = PBXContainerItemProxy;
+			containerPortal = 38391E6430BDEE0C00C9222B /* Project object */;
+			proxyType = 1;
+			remoteGlobalIDString = 38391E8830BDEE0D00C9222B;
+			remoteInfo = "BilingualTranslate Extension";
+		};
+/* End PBXContainerItemProxy section */
+
+/* Begin PBXCopyFilesBuildPhase section */
+		38391E9730BDEE0D00C9222B /* Embed Foundation Extensions */ = {
+			isa = PBXCopyFilesBuildPhase;
+			buildActionMask = 2147483647;
+			dstPath = "";
+			dstSubfolderSpec = 13;
+			files = (
+				38391E8A30BDEE0D00C9222B /* BilingualTranslate Extension.appex in Embed Foundation Extensions */,
+			);
+			name = "Embed Foundation Extensions";
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+/* End PBXCopyFilesBuildPhase section */
+
+/* Begin PBXFileReference section */
+		38391E6C30BDEE0C00C9222B /* BilingualTranslate.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = BilingualTranslate.app; sourceTree = BUILT_PRODUCTS_DIR; };
+		38391E6F30BDEE0C00C9222B /* AppDelegate.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AppDelegate.swift; sourceTree = "<group>"; };
+		38391E7330BDEE0C00C9222B /* Base */ = {isa = PBXFileReference; lastKnownFileType = text.html; name = Base; path = Base.lproj/Main.html; sourceTree = "<group>"; };
+		38391E7530BDEE0C00C9222B /* Icon.png */ = {isa = PBXFileReference; lastKnownFileType = image.png; path = Icon.png; sourceTree = "<group>"; };
+		38391E7730BDEE0C00C9222B /* Style.css */ = {isa = PBXFileReference; lastKnownFileType = text.css; path = Style.css; sourceTree = "<group>"; };
+		38391E7930BDEE0C00C9222B /* SceneDelegate.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SceneDelegate.swift; sourceTree = "<group>"; };
+		38391E7B30BDEE0C00C9222B /* ViewController.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ViewController.swift; sourceTree = "<group>"; };
+		38391E7E30BDEE0C00C9222B /* Base */ = {isa = PBXFileReference; lastKnownFileType = file.storyboard; name = Base; path = Base.lproj/LaunchScreen.storyboard; sourceTree = "<group>"; };
+		38391E8130BDEE0C00C9222B /* Base */ = {isa = PBXFileReference; lastKnownFileType = file.storyboard; name = Base; path = Base.lproj/Main.storyboard; sourceTree = "<group>"; };
+		38391E8330BDEE0D00C9222B /* Assets.xcassets */ = {isa = PBXFileReference; lastKnownFileType = folder.assetcatalog; path = Assets.xcassets; sourceTree = "<group>"; };
+		38391E8430BDEE0D00C9222B /* Info.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist.xml; path = Info.plist; sourceTree = "<group>"; };
+		38391E8930BDEE0D00C9222B /* BilingualTranslate Extension.appex */ = {isa = PBXFileReference; explicitFileType = "wrapper.app-extension"; includeInIndex = 0; path = "BilingualTranslate Extension.appex"; sourceTree = BUILT_PRODUCTS_DIR; };
+		38391E8E30BDEE0D00C9222B /* SafariWebExtensionHandler.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SafariWebExtensionHandler.swift; sourceTree = "<group>"; };
+		38391E9030BDEE0D00C9222B /* Info.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist.xml; path = Info.plist; sourceTree = "<group>"; };
+		38391E9C30BDEE0D00C9222B /* content.css */ = {isa = PBXFileReference; lastKnownFileType = text.css; name = content.css; path = "BilingualTranslate Extension/Resources/content.css"; sourceTree = SOURCE_ROOT; };
+		38391E9D30BDEE0D00C9222B /* background.js */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.javascript; name = background.js; path = "BilingualTranslate Extension/Resources/background.js"; sourceTree = SOURCE_ROOT; };
+		38391E9E30BDEE0D00C9222B /* options.js */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.javascript; name = options.js; path = "BilingualTranslate Extension/Resources/options.js"; sourceTree = SOURCE_ROOT; };
+		38391E9F30BDEE0D00C9222B /* icons */ = {isa = PBXFileReference; lastKnownFileType = folder; name = icons; path = "BilingualTranslate Extension/Resources/icons"; sourceTree = SOURCE_ROOT; };
+		38391EA030BDEE0D00C9222B /* manifest.json */ = {isa = PBXFileReference; lastKnownFileType = text.json; name = manifest.json; path = "BilingualTranslate Extension/Resources/manifest.json"; sourceTree = SOURCE_ROOT; };
+		38391EA130BDEE0D00C9222B /* options.html */ = {isa = PBXFileReference; lastKnownFileType = text.html; name = options.html; path = "BilingualTranslate Extension/Resources/options.html"; sourceTree = SOURCE_ROOT; };
+		38391EA230BDEE0D00C9222B /* content.js */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.javascript; name = content.js; path = "BilingualTranslate Extension/Resources/content.js"; sourceTree = SOURCE_ROOT; };
+		38391EA330BDEE0D00C9222B /* options.css */ = {isa = PBXFileReference; lastKnownFileType = text.css; name = options.css; path = "BilingualTranslate Extension/Resources/options.css"; sourceTree = SOURCE_ROOT; };
+/* End PBXFileReference section */
+
+/* Begin PBXFrameworksBuildPhase section */
+		38391E6930BDEE0C00C9222B /* Frameworks */ = {
+			isa = PBXFrameworksBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		38391E8630BDEE0D00C9222B /* Frameworks */ = {
+			isa = PBXFrameworksBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+/* End PBXFrameworksBuildPhase section */
+
+/* Begin PBXGroup section */
+		38391E6330BDEE0C00C9222B = {
+			isa = PBXGroup;
+			children = (
+				38391E6E30BDEE0C00C9222B /* BilingualTranslate */,
+				38391E8D30BDEE0D00C9222B /* BilingualTranslate Extension */,
+				38391E6D30BDEE0C00C9222B /* Products */,
+			);
+			sourceTree = "<group>";
+		};
+		38391E6D30BDEE0C00C9222B /* Products */ = {
+			isa = PBXGroup;
+			children = (
+				38391E6C30BDEE0C00C9222B /* BilingualTranslate.app */,
+				38391E8930BDEE0D00C9222B /* BilingualTranslate Extension.appex */,
+			);
+			name = Products;
+			sourceTree = "<group>";
+		};
+		38391E6E30BDEE0C00C9222B /* BilingualTranslate */ = {
+			isa = PBXGroup;
+			children = (
+				38391E6F30BDEE0C00C9222B /* AppDelegate.swift */,
+				38391E7930BDEE0C00C9222B /* SceneDelegate.swift */,
+				38391E7B30BDEE0C00C9222B /* ViewController.swift */,
+				38391E7D30BDEE0C00C9222B /* LaunchScreen.storyboard */,
+				38391E8030BDEE0C00C9222B /* Main.storyboard */,
+				38391E8330BDEE0D00C9222B /* Assets.xcassets */,
+				38391E8430BDEE0D00C9222B /* Info.plist */,
+				38391E7130BDEE0C00C9222B /* Resources */,
+			);
+			name = BilingualTranslate;
+			path = "../../../../../.mavis/workspace/bilingual-translate/safari/BilingualTranslate/BilingualTranslate";
+			sourceTree = "<group>";
+		};
+		38391E7130BDEE0C00C9222B /* Resources */ = {
+			isa = PBXGroup;
+			children = (
+				38391E7230BDEE0C00C9222B /* Main.html */,
+				38391E7530BDEE0C00C9222B /* Icon.png */,
+				38391E7730BDEE0C00C9222B /* Style.css */,
+			);
+			path = Resources;
+			sourceTree = "<group>";
+		};
+		38391E8D30BDEE0D00C9222B /* BilingualTranslate Extension */ = {
+			isa = PBXGroup;
+			children = (
+				38391E9B30BDEE0D00C9222B /* Resources */,
+				38391E8E30BDEE0D00C9222B /* SafariWebExtensionHandler.swift */,
+				38391E9030BDEE0D00C9222B /* Info.plist */,
+			);
+			name = "BilingualTranslate Extension";
+			path = "../../../../../.mavis/workspace/bilingual-translate/safari/BilingualTranslate/BilingualTranslate Extension";
+			sourceTree = "<group>";
+		};
+		38391E9B30BDEE0D00C9222B /* Resources */ = {
+			isa = PBXGroup;
+			children = (
+				38391E9C30BDEE0D00C9222B /* content.css */,
+				38391E9D30BDEE0D00C9222B /* background.js */,
+				38391E9E30BDEE0D00C9222B /* options.js */,
+				38391E9F30BDEE0D00C9222B /* icons */,
+				38391EA030BDEE0D00C9222B /* manifest.json */,
+				38391EA130BDEE0D00C9222B /* options.html */,
+				38391EA230BDEE0D00C9222B /* content.js */,
+				38391EA330BDEE0D00C9222B /* options.css */,
+			);
+			name = Resources;
+			path = "../../../../../.mavis/workspace/bilingual-translate/safari/BilingualTranslate/BilingualTranslate Extension";
+			sourceTree = SOURCE_ROOT;
+		};
+/* End PBXGroup section */
+
+/* Begin PBXNativeTarget section */
+		38391E6B30BDEE0C00C9222B /* BilingualTranslate */ = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = 38391E9830BDEE0D00C9222B /* Build configuration list for PBXNativeTarget "BilingualTranslate" */;
+			buildPhases = (
+				38391E6830BDEE0C00C9222B /* Sources */,
+				38391E6930BDEE0C00C9222B /* Frameworks */,
+				38391E6A30BDEE0C00C9222B /* Resources */,
+				38391E9730BDEE0D00C9222B /* Embed Foundation Extensions */,
+			);
+			buildRules = (
+			);
+			dependencies = (
+				38391E8C30BDEE0D00C9222B /* PBXTargetDependency */,
+			);
+			name = BilingualTranslate;
+			packageProductDependencies = (
+			);
+			productName = BilingualTranslate;
+			productReference = 38391E6C30BDEE0C00C9222B /* BilingualTranslate.app */;
+			productType = "com.apple.product-type.application";
+		};
+		38391E8830BDEE0D00C9222B /* BilingualTranslate Extension */ = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = 38391E9430BDEE0D00C9222B /* Build configuration list for PBXNativeTarget "BilingualTranslate Extension" */;
+			buildPhases = (
+				38391E8530BDEE0D00C9222B /* Sources */,
+				38391E8630BDEE0D00C9222B /* Frameworks */,
+				38391E8730BDEE0D00C9222B /* Resources */,
+			);
+			buildRules = (
+			);
+			dependencies = (
+			);
+			name = "BilingualTranslate Extension";
+			packageProductDependencies = (
+			);
+			productName = "BilingualTranslate Extension";
+			productReference = 38391E8930BDEE0D00C9222B /* BilingualTranslate Extension.appex */;
+			productType = "com.apple.product-type.app-extension";
+		};
+/* End PBXNativeTarget section */
+
+/* Begin PBXProject section */
+		38391E6430BDEE0C00C9222B /* Project object */ = {
+			isa = PBXProject;
+			attributes = {
+				BuildIndependentTargetsInParallel = 1;
+				LastSwiftUpdateCheck = 2660;
+				LastUpgradeCheck = 2660;
+				TargetAttributes = {
+					38391E6B30BDEE0C00C9222B = {
+						CreatedOnToolsVersion = 26.6;
+					};
+					38391E8830BDEE0D00C9222B = {
+						CreatedOnToolsVersion = 26.6;
+					};
+				};
+			};
+			buildConfigurationList = 38391E6730BDEE0C00C9222B /* Build configuration list for PBXProject "BilingualTranslate" */;
+			developmentRegion = en;
+			hasScannedForEncodings = 0;
+			knownRegions = (
+				en,
+				Base,
+			);
+			mainGroup = 38391E6330BDEE0C00C9222B;
+			minimizedProjectReferenceProxies = 1;
+			preferredProjectObjectVersion = 77;
+			productRefGroup = 38391E6D30BDEE0C00C9222B /* Products */;
+			projectDirPath = "";
+			projectRoot = "";
+			targets = (
+				38391E6B30BDEE0C00C9222B /* BilingualTranslate */,
+				38391E8830BDEE0D00C9222B /* BilingualTranslate Extension */,
+			);
+		};
+/* End PBXProject section */
+
+/* Begin PBXResourcesBuildPhase section */
+		38391E6A30BDEE0C00C9222B /* Resources */ = {
+			isa = PBXResourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				38391E7630BDEE0C00C9222B /* Icon.png in Resources */,
+				38391E8230BDEE0C00C9222B /* Main.storyboard in Resources */,
+				38391E7F30BDEE0C00C9222B /* LaunchScreen.storyboard in Resources */,
+				38391E7430BDEE0C00C9222B /* Main.html in Resources */,
+				38391E9130BDEE0D00C9222B /* Assets.xcassets in Resources */,
+				38391E7830BDEE0C00C9222B /* Style.css in Resources */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		38391E8730BDEE0D00C9222B /* Resources */ = {
+			isa = PBXResourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				38391EA530BDEE0D00C9222B /* background.js in Resources */,
+				38391EA730BDEE0D00C9222B /* icons in Resources */,
+				38391EA830BDEE0D00C9222B /* manifest.json in Resources */,
+				38391EA630BDEE0D00C9222B /* options.js in Resources */,
+				38391EA430BDEE0D00C9222B /* content.css in Resources */,
+				38391EAA30BDEE0D00C9222B /* content.js in Resources */,
+				38391EAB30BDEE0D00C9222B /* options.css in Resources */,
+				38391EA930BDEE0D00C9222B /* options.html in Resources */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+/* End PBXResourcesBuildPhase section */
+
+/* Begin PBXSourcesBuildPhase section */
+		38391E6830BDEE0C00C9222B /* Sources */ = {
+			isa = PBXSourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				38391E7C30BDEE0C00C9222B /* ViewController.swift in Sources */,
+				38391E7030BDEE0C00C9222B /* AppDelegate.swift in Sources */,
+				38391E7A30BDEE0C00C9222B /* SceneDelegate.swift in Sources */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		38391E8530BDEE0D00C9222B /* Sources */ = {
+			isa = PBXSourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				38391E8F30BDEE0D00C9222B /* SafariWebExtensionHandler.swift in Sources */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+/* End PBXSourcesBuildPhase section */
+
+/* Begin PBXTargetDependency section */
+		38391E8C30BDEE0D00C9222B /* PBXTargetDependency */ = {
+			isa = PBXTargetDependency;
+			target = 38391E8830BDEE0D00C9222B /* BilingualTranslate Extension */;
+			targetProxy = 38391E8B30BDEE0D00C9222B /* PBXContainerItemProxy */;
+		};
+/* End PBXTargetDependency section */
+
+/* Begin PBXVariantGroup section */
+		38391E7230BDEE0C00C9222B /* Main.html */ = {
+			isa = PBXVariantGroup;
+			children = (
+				38391E7330BDEE0C00C9222B /* Base */,
+			);
+			name = Main.html;
+			sourceTree = "<group>";
+		};
+		38391E7D30BDEE0C00C9222B /* LaunchScreen.storyboard */ = {
+			isa = PBXVariantGroup;
+			children = (
+				38391E7E30BDEE0C00C9222B /* Base */,
+			);
+			name = LaunchScreen.storyboard;
+			sourceTree = "<group>";
+		};
+		38391E8030BDEE0C00C9222B /* Main.storyboard */ = {
+			isa = PBXVariantGroup;
+			children = (
+				38391E8130BDEE0C00C9222B /* Base */,
+			);
+			name = Main.storyboard;
+			sourceTree = "<group>";
+		};
+/* End PBXVariantGroup section */
+
+/* Begin XCBuildConfiguration section */
+		38391E9230BDEE0D00C9222B /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ALWAYS_SEARCH_USER_PATHS = NO;
+				ASSETCATALOG_COMPILER_GENERATE_SWIFT_ASSET_SYMBOL_EXTENSIONS = YES;
+				CLANG_ANALYZER_NONNULL = YES;
+				CLANG_ANALYZER_NUMBER_OBJECT_CONVERSION = YES_AGGRESSIVE;
+				CLANG_CXX_LANGUAGE_STANDARD = "gnu++20";
+				CLANG_ENABLE_MODULES = YES;
+				CLANG_ENABLE_OBJC_ARC = YES;
+				CLANG_ENABLE_OBJC_WEAK = YES;
+				CLANG_WARN_BLOCK_CAPTURE_AUTORELEASING = YES;
+				CLANG_WARN_BOOL_CONVERSION = YES;
+				CLANG_WARN_COMMA = YES;
+				CLANG_WARN_CONSTANT_CONVERSION = YES;
+				CLANG_WARN_DEPRECATED_OBJC_IMPLEMENTATIONS = YES;
+				CLANG_WARN_DIRECT_OBJC_ISA_USAGE = YES_ERROR;
+				CLANG_WARN_DOCUMENTATION_COMMENTS = YES;
+				CLANG_WARN_EMPTY_BODY = YES;
+				CLANG_WARN_ENUM_CONVERSION = YES;
+				CLANG_WARN_INFINITE_RECURSION = YES;
+				CLANG_WARN_INT_CONVERSION = YES;
+				CLANG_WARN_NON_LITERAL_NULL_CONVERSION = YES;
+				CLANG_WARN_OBJC_IMPLICIT_RETAIN_SELF = YES;
+				CLANG_WARN_OBJC_LITERAL_CONVERSION = YES;
+				CLANG_WARN_OBJC_ROOT_CLASS = YES_ERROR;
+				CLANG_WARN_QUOTED_INCLUDE_IN_FRAMEWORK_HEADER = YES;
+				CLANG_WARN_RANGE_LOOP_ANALYSIS = YES;
+				CLANG_WARN_STRICT_PROTOTYPES = YES;
+				CLANG_WARN_SUSPICIOUS_MOVE = YES;
+				CLANG_WARN_UNGUARDED_AVAILABILITY = YES_AGGRESSIVE;
+				CLANG_WARN_UNREACHABLE_CODE = YES;
+				CLANG_WARN__DUPLICATE_METHOD_MATCH = YES;
+				COPY_PHASE_STRIP = NO;
+				DEBUG_INFORMATION_FORMAT = dwarf;
+				ENABLE_STRICT_OBJC_MSGSEND = YES;
+				ENABLE_TESTABILITY = YES;
+				ENABLE_USER_SCRIPT_SANDBOXING = YES;
+				GCC_C_LANGUAGE_STANDARD = gnu17;
+				GCC_DYNAMIC_NO_PIC = NO;
+				GCC_NO_COMMON_BLOCKS = YES;
+				GCC_OPTIMIZATION_LEVEL = 0;
+				GCC_PREPROCESSOR_DEFINITIONS = (
+					"DEBUG=1",
+					"$(inherited)",
+				);
+				GCC_WARN_64_TO_32_BIT_CONVERSION = YES;
+				GCC_WARN_ABOUT_RETURN_TYPE = YES_ERROR;
+				GCC_WARN_UNDECLARED_SELECTOR = YES;
+				GCC_WARN_UNINITIALIZED_AUTOS = YES_AGGRESSIVE;
+				GCC_WARN_UNUSED_FUNCTION = YES;
+				GCC_WARN_UNUSED_VARIABLE = YES;
+				IPHONEOS_DEPLOYMENT_TARGET = 26.5;
+				LOCALIZATION_PREFERS_STRING_CATALOGS = YES;
+				MTL_ENABLE_DEBUG_INFO = INCLUDE_SOURCE;
+				MTL_FAST_MATH = YES;
+				ONLY_ACTIVE_ARCH = YES;
+				SDKROOT = iphoneos;
+				SWIFT_ACTIVE_COMPILATION_CONDITIONS = "DEBUG $(inherited)";
+				SWIFT_OPTIMIZATION_LEVEL = "-Onone";
+			};
+			name = Debug;
+		};
+		38391E9330BDEE0D00C9222B /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ALWAYS_SEARCH_USER_PATHS = NO;
+				ASSETCATALOG_COMPILER_GENERATE_SWIFT_ASSET_SYMBOL_EXTENSIONS = YES;
+				CLANG_ANALYZER_NONNULL = YES;
+				CLANG_ANALYZER_NUMBER_OBJECT_CONVERSION = YES_AGGRESSIVE;
+				CLANG_CXX_LANGUAGE_STANDARD = "gnu++20";
+				CLANG_ENABLE_MODULES = YES;
+				CLANG_ENABLE_OBJC_ARC = YES;
+				CLANG_ENABLE_OBJC_WEAK = YES;
+				CLANG_WARN_BLOCK_CAPTURE_AUTORELEASING = YES;
+				CLANG_WARN_BOOL_CONVERSION = YES;
+				CLANG_WARN_COMMA = YES;
+				CLANG_WARN_CONSTANT_CONVERSION = YES;
+				CLANG_WARN_DEPRECATED_OBJC_IMPLEMENTATIONS = YES;
+				CLANG_WARN_DIRECT_OBJC_ISA_USAGE = YES_ERROR;
+				CLANG_WARN_DOCUMENTATION_COMMENTS = YES;
+				CLANG_WARN_EMPTY_BODY = YES;
+				CLANG_WARN_ENUM_CONVERSION = YES;
+				CLANG_WARN_INFINITE_RECURSION = YES;
+				CLANG_WARN_INT_CONVERSION = YES;
+				CLANG_WARN_NON_LITERAL_NULL_CONVERSION = YES;
+				CLANG_WARN_OBJC_IMPLICIT_RETAIN_SELF = YES;
+				CLANG_WARN_OBJC_LITERAL_CONVERSION = YES;
+				CLANG_WARN_OBJC_ROOT_CLASS = YES_ERROR;
+				CLANG_WARN_QUOTED_INCLUDE_IN_FRAMEWORK_HEADER = YES;
+				CLANG_WARN_RANGE_LOOP_ANALYSIS = YES;
+				CLANG_WARN_STRICT_PROTOTYPES = YES;
+				CLANG_WARN_SUSPICIOUS_MOVE = YES;
+				CLANG_WARN_UNGUARDED_AVAILABILITY = YES_AGGRESSIVE;
+				CLANG_WARN_UNREACHABLE_CODE = YES;
+				CLANG_WARN__DUPLICATE_METHOD_MATCH = YES;
+				COPY_PHASE_STRIP = NO;
+				DEBUG_INFORMATION_FORMAT = "dwarf-with-dsym";
+				ENABLE_NS_ASSERTIONS = NO;
+				ENABLE_STRICT_OBJC_MSGSEND = YES;
+				ENABLE_USER_SCRIPT_SANDBOXING = YES;
+				GCC_C_LANGUAGE_STANDARD = gnu17;
+				GCC_NO_COMMON_BLOCKS = YES;
+				GCC_WARN_64_TO_32_BIT_CONVERSION = YES;
+				GCC_WARN_ABOUT_RETURN_TYPE = YES_ERROR;
+				GCC_WARN_UNDECLARED_SELECTOR = YES;
+				GCC_WARN_UNINITIALIZED_AUTOS = YES_AGGRESSIVE;
+				GCC_WARN_UNUSED_FUNCTION = YES;
+				GCC_WARN_UNUSED_VARIABLE = YES;
+				IPHONEOS_DEPLOYMENT_TARGET = 26.5;
+				LOCALIZATION_PREFERS_STRING_CATALOGS = YES;
+				MTL_ENABLE_DEBUG_INFO = NO;
+				MTL_FAST_MATH = YES;
+				SDKROOT = iphoneos;
+				SWIFT_COMPILATION_MODE = wholemodule;
+				VALIDATE_PRODUCT = YES;
+			};
+			name = Release;
+		};
+		38391E9530BDEE0D00C9222B /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				CODE_SIGN_STYLE = Automatic;
+				CURRENT_PROJECT_VERSION = 1;
+				GENERATE_INFOPLIST_FILE = YES;
+				INFOPLIST_FILE = "BilingualTranslate Extension/Info.plist";
+				INFOPLIST_KEY_CFBundleDisplayName = "BilingualTranslate Extension";
+				INFOPLIST_KEY_NSHumanReadableCopyright = "";
+				IPHONEOS_DEPLOYMENT_TARGET = 15.0;
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/Frameworks",
+					"@executable_path/../../Frameworks",
+				);
+				MARKETING_VERSION = 1.0;
+				OTHER_LDFLAGS = (
+					"-framework",
+					SafariServices,
+				);
+				PRODUCT_BUNDLE_IDENTIFIER = "com.kerwin.bilingual-translate.Extension";
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SKIP_INSTALL = YES;
+				STRING_CATALOG_GENERATE_SYMBOLS = YES;
+				SWIFT_APPROACHABLE_CONCURRENCY = YES;
+				SWIFT_EMIT_LOC_STRINGS = YES;
+				SWIFT_UPCOMING_FEATURE_MEMBER_IMPORT_VISIBILITY = YES;
+				SWIFT_VERSION = 5.0;
+				TARGETED_DEVICE_FAMILY = "1,2";
+			};
+			name = Debug;
+		};
+		38391E9630BDEE0D00C9222B /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				CODE_SIGN_STYLE = Automatic;
+				CURRENT_PROJECT_VERSION = 1;
+				GENERATE_INFOPLIST_FILE = YES;
+				INFOPLIST_FILE = "BilingualTranslate Extension/Info.plist";
+				INFOPLIST_KEY_CFBundleDisplayName = "BilingualTranslate Extension";
+				INFOPLIST_KEY_NSHumanReadableCopyright = "";
+				IPHONEOS_DEPLOYMENT_TARGET = 15.0;
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/Frameworks",
+					"@executable_path/../../Frameworks",
+				);
+				MARKETING_VERSION = 1.0;
+				OTHER_LDFLAGS = (
+					"-framework",
+					SafariServices,
+				);
+				PRODUCT_BUNDLE_IDENTIFIER = "com.kerwin.bilingual-translate.Extension";
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SKIP_INSTALL = YES;
+				STRING_CATALOG_GENERATE_SYMBOLS = YES;
+				SWIFT_APPROACHABLE_CONCURRENCY = YES;
+				SWIFT_EMIT_LOC_STRINGS = YES;
+				SWIFT_UPCOMING_FEATURE_MEMBER_IMPORT_VISIBILITY = YES;
+				SWIFT_VERSION = 5.0;
+				TARGETED_DEVICE_FAMILY = "1,2";
+			};
+			name = Release;
+		};
+		38391E9930BDEE0D00C9222B /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
+				ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME = AccentColor;
+				CODE_SIGN_STYLE = Automatic;
+				CURRENT_PROJECT_VERSION = 1;
+				GENERATE_INFOPLIST_FILE = YES;
+				INFOPLIST_FILE = BilingualTranslate/Info.plist;
+				INFOPLIST_KEY_CFBundleDisplayName = BilingualTranslate;
+				INFOPLIST_KEY_UIApplicationSupportsIndirectInputEvents = YES;
+				INFOPLIST_KEY_UILaunchStoryboardName = LaunchScreen;
+				INFOPLIST_KEY_UIMainStoryboardFile = Main;
+				INFOPLIST_KEY_UISupportedInterfaceOrientations_iPad = "UIInterfaceOrientationPortrait UIInterfaceOrientationPortraitUpsideDown UIInterfaceOrientationLandscapeLeft UIInterfaceOrientationLandscapeRight";
+				INFOPLIST_KEY_UISupportedInterfaceOrientations_iPhone = "UIInterfaceOrientationPortrait UIInterfaceOrientationLandscapeLeft UIInterfaceOrientationLandscapeRight";
+				IPHONEOS_DEPLOYMENT_TARGET = 15.0;
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/Frameworks",
+				);
+				MARKETING_VERSION = 1.0;
+				OTHER_LDFLAGS = (
+					"-framework",
+					SafariServices,
+					"-framework",
+					WebKit,
+				);
+				PRODUCT_BUNDLE_IDENTIFIER = com.kerwin.BilingualTranslate;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				STRING_CATALOG_GENERATE_SYMBOLS = YES;
+				SWIFT_APPROACHABLE_CONCURRENCY = YES;
+				SWIFT_DEFAULT_ACTOR_ISOLATION = MainActor;
+				SWIFT_EMIT_LOC_STRINGS = YES;
+				SWIFT_UPCOMING_FEATURE_MEMBER_IMPORT_VISIBILITY = YES;
+				SWIFT_VERSION = 5.0;
+				TARGETED_DEVICE_FAMILY = "1,2";
+			};
+			name = Debug;
+		};
+		38391E9A30BDEE0D00C9222B /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
+				ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME = AccentColor;
+				CODE_SIGN_STYLE = Automatic;
+				CURRENT_PROJECT_VERSION = 1;
+				GENERATE_INFOPLIST_FILE = YES;
+				INFOPLIST_FILE = BilingualTranslate/Info.plist;
+				INFOPLIST_KEY_CFBundleDisplayName = BilingualTranslate;
+				INFOPLIST_KEY_UIApplicationSupportsIndirectInputEvents = YES;
+				INFOPLIST_KEY_UILaunchStoryboardName = LaunchScreen;
+				INFOPLIST_KEY_UIMainStoryboardFile = Main;
+				INFOPLIST_KEY_UISupportedInterfaceOrientations_iPad = "UIInterfaceOrientationPortrait UIInterfaceOrientationPortraitUpsideDown UIInterfaceOrientationLandscapeLeft UIInterfaceOrientationLandscapeRight";
+				INFOPLIST_KEY_UISupportedInterfaceOrientations_iPhone = "UIInterfaceOrientationPortrait UIInterfaceOrientationLandscapeLeft UIInterfaceOrientationLandscapeRight";
+				IPHONEOS_DEPLOYMENT_TARGET = 15.0;
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/Frameworks",
+				);
+				MARKETING_VERSION = 1.0;
+				OTHER_LDFLAGS = (
+					"-framework",
+					SafariServices,
+					"-framework",
+					WebKit,
+				);
+				PRODUCT_BUNDLE_IDENTIFIER = com.kerwin.BilingualTranslate;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				STRING_CATALOG_GENERATE_SYMBOLS = YES;
+				SWIFT_APPROACHABLE_CONCURRENCY = YES;
+				SWIFT_DEFAULT_ACTOR_ISOLATION = MainActor;
+				SWIFT_EMIT_LOC_STRINGS = YES;
+				SWIFT_UPCOMING_FEATURE_MEMBER_IMPORT_VISIBILITY = YES;
+				SWIFT_VERSION = 5.0;
+				TARGETED_DEVICE_FAMILY = "1,2";
+			};
+			name = Release;
+		};
+/* End XCBuildConfiguration section */
+
+/* Begin XCConfigurationList section */
+		38391E6730BDEE0C00C9222B /* Build configuration list for PBXProject "BilingualTranslate" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				38391E9230BDEE0D00C9222B /* Debug */,
+				38391E9330BDEE0D00C9222B /* Release */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Release;
+		};
+		38391E9430BDEE0D00C9222B /* Build configuration list for PBXNativeTarget "BilingualTranslate Extension" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				38391E9530BDEE0D00C9222B /* Debug */,
+				38391E9630BDEE0D00C9222B /* Release */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Release;
+		};
+		38391E9830BDEE0D00C9222B /* Build configuration list for PBXNativeTarget "BilingualTranslate" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				38391E9930BDEE0D00C9222B /* Debug */,
+				38391E9A30BDEE0D00C9222B /* Release */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Release;
+		};
+/* End XCConfigurationList section */
+	};
+	rootObject = 38391E6430BDEE0C00C9222B /* Project object */;
+}

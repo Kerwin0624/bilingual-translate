@@ -26,7 +26,7 @@ const RING_C = 2 * Math.PI * RING_R;
 const CSS = `
 :host { all: initial; }
 .w {
-  position: fixed; z-index: 2147483647; right: 20px; bottom: 24px;
+  position: fixed; z-index: 2147483647; right: 20px; bottom: calc(24px + env(safe-area-inset-bottom, 0px));
   display: flex; flex-direction: column; align-items: flex-end; gap: 10px;
   font-family: -apple-system, BlinkMacSystemFont, "PingFang SC", "Microsoft YaHei", "Noto Sans CJK SC", sans-serif;
   color: #f2f4f7; pointer-events: none;

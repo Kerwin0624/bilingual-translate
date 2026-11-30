@@ -95,8 +95,20 @@ async function refreshUsage(): Promise<void> {
 
 async function ensureHostPermission(baseUrl: string): Promise<boolean> {
   const origin = `${new URL(baseUrl).origin}/*`;
-  if (await chrome.permissions.contains({ origins: [origin] })) return true;
-  return chrome.permissions.request({ origins: [origin] });
+  const permissions = (chrome as unknown as {
+    permissions?: {
+      contains(p: { origins: string[] }): Promise<boolean>;
+      request(p: { origins: string[] }): Promise<boolean>;
+    };
+  }).permissions;
+  // Safari 不提供运行时主机权限：清单里声明的 host_permissions 直接生效
+  if (!permissions) return true;
+  try {
+    if (await permissions.contains({ origins: [origin] })) return true;
+    return await permissions.request({ origins: [origin] });
+  } catch {
+    return true;
+  }
 }
 
 async function save(): Promise<boolean> {

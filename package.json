@@ -7,6 +7,7 @@
   "scripts": {
     "build": "node build.mjs",
     "build:e2e": "node build.mjs --e2e",
+    "build:safari": "node build.mjs --safari && node scripts/safari-sync.mjs",
     "dev": "node build.mjs --watch",
     "typecheck": "tsc --noEmit",
     "test": "node --experimental-strip-types --test tests/*.test.ts",

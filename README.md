@@ -22,6 +22,16 @@
 - 页面正文会发送到 MiniMax 接口。合同、报价等敏感页面请加入「不显示悬浮窗」名单。
 - 思考 token 按输出计费；思考强度越高越慢、越贵。
 
+## iOS（Safari 扩展）
+
+工程在 `safari/BilingualTranslate/BilingualTranslate.xcodeproj`，由 Apple 官方转换器从 Chrome 扩展生成。
+
+```bash
+npm run build:safari   # 构建 dist-safari 并同步到 Xcode 工程的扩展资源目录
+```
+
+在 Xcode 里打开工程 → Signing & Capabilities 选你的 Apple ID 作为 Team → 选 iPhone → Run；手机上到「设置 → 通用 → VPN 与设备管理」信任一次，再到「设置 → Safari → 扩展」启用。免费 Apple ID 签名的 App 7 天后过期，需重新签名。
+
 ## 开发
 
 ```bash

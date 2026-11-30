@@ -102,11 +102,13 @@ chrome.action.onClicked.addListener(() => {
   void chrome.runtime.openOptionsPage();
 });
 
-chrome.commands.onCommand.addListener((command) => {
-  if (command !== 'toggle-translate') return;
-  void chrome.tabs.query({ active: true, currentWindow: true }).then(([tab]) => {
-    if (tab?.id === undefined) return;
-    void chrome.tabs.sendMessage(tab.id, { type: 'toggle' }).catch(() => {});
+if (chrome.commands?.onCommand) {
+  chrome.commands.onCommand.addListener((command) => {
+    if (command !== 'toggle-translate') return;
+    void chrome.tabs.query({ active: true, currentWindow: true }).then(([tab]) => {
+      if (tab?.id === undefined) return;
+      void chrome.tabs.sendMessage(tab.id, { type: 'toggle' }).catch(() => {});
+    });
   });
-});
+}
 

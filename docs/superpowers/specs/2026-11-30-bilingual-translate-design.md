@@ -397,6 +397,7 @@ User：`JSON.stringify(texts)`。
 - `npm run zip` 产出 `bilingual-translate-<版本>.zip`（只含 `dist/`，不含源码、Key、`node_modules`）。
 - 每位同事：解压 → `chrome://extensions` → 右上角开启「开发者模式」→「加载已解压的扩展程序」→ 选文件夹 → 点工具栏图标 → 设置 → 粘贴自己的 Key。
 - 更新：重发 zip，各自重新加载。
+- iOS：工程在 `safari/BilingualTranslate/`，由 `safari-web-extension-converter` 从 `dist/` 生成（`npm run build:safari` 构建 `dist-safari` 并同步到工程资源目录）。Safari 侧差异：去掉 `background.type`（不支持模块后台）、去掉 `commands`（iOS 无键盘命令）、`chrome.permissions` 不存在时直接放行（清单里的 host_permissions 直接生效）、悬浮窗底部加 `env(safe-area-inset-bottom)`。Key 仍只在后台使用。
 - 品牌版 Chrome 自 Chrome 137 起移除了命令行 `--load-extension`（[官方公告](https://groups.google.com/a/chromium.org/g/chromium-extensions/c/1-g8EFx2BBY/m/S0ET5wPjCAAJ)），Chromium 与 Chrome for Testing 仍支持。所以同事安装走上面的手动加载，自动化测试用 Playwright 自带的 Chromium。
 
 ## 19. 风险与应对
