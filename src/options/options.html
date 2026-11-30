@@ -2,11 +2,101 @@
 <html lang="zh-CN">
   <head>
     <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
     <title>双语对照翻译 · 设置</title>
     <link rel="stylesheet" href="options.css" />
   </head>
   <body>
-    <main id="app"></main>
+    <main class="page">
+      <header class="head">
+        <h1>双语对照翻译</h1>
+        <p class="sub">把外文网页翻译成中文，原文与译文上下对照。</p>
+      </header>
+
+      <section class="card">
+        <h2>接口</h2>
+        <label class="field">
+          <span>API Key</span>
+          <div class="row">
+            <input id="apiKey" type="password" autocomplete="off" spellcheck="false" placeholder="粘贴你自己的 MiniMax API Key" />
+            <button id="toggleKey" type="button" class="ghost">显示</button>
+          </div>
+          <small>只保存在本机浏览器里，只发往下面填写的基址。Chrome 不加密扩展存储，同机其他扩展理论上可读。</small>
+        </label>
+        <label class="field">
+          <span>基址</span>
+          <input id="baseUrl" type="url" list="baseUrls" spellcheck="false" />
+          <datalist id="baseUrls">
+            <option value="https://api.minimaxi.com/v1"></option>
+            <option value="https://api.minimax.cn/v1"></option>
+            <option value="https://api.minimax.io/v1"></option>
+          </datalist>
+        </label>
+        <label class="field">
+          <span>模型</span>
+          <div class="row">
+            <input id="model" type="text" list="models" spellcheck="false" />
+            <button id="loadModels" type="button" class="ghost">拉取列表</button>
+          </div>
+          <datalist id="models"></datalist>
+        </label>
+        <label class="field">
+          <span>思考强度</span>
+          <select id="reasoningEffort"></select>
+          <small id="effortHint"></small>
+        </label>
+        <div class="row">
+          <button id="save" type="button" class="primary">保存</button>
+          <button id="test" type="button" class="ghost">保存并测试连接</button>
+          <span id="status" class="status" role="status"></span>
+        </div>
+      </section>
+
+      <section class="card">
+        <h2>显示</h2>
+        <label class="field">
+          <span>默认显示模式</span>
+          <select id="displayMode">
+            <option value="bilingual">双语对照</option>
+            <option value="translation-only">仅译文</option>
+          </select>
+        </label>
+        <label class="field">
+          <span>悬浮窗位置</span>
+          <select id="widgetPosition">
+            <option value="bottom-right">右下</option>
+            <option value="bottom-left">左下</option>
+            <option value="right-middle">右侧居中</option>
+          </select>
+        </label>
+      </section>
+
+      <section class="card">
+        <h2>网站名单</h2>
+        <div class="field">
+          <span>总是自动翻译</span>
+          <ul id="alwaysList" class="list"></ul>
+        </div>
+        <div class="field">
+          <span>不显示悬浮窗</span>
+          <ul id="disabledList" class="list"></ul>
+        </div>
+      </section>
+
+      <section class="card">
+        <h2>本月用量</h2>
+        <dl class="stats">
+          <div><dt>请求数</dt><dd id="uRequests">0</dd></div>
+          <div><dt>输入 token</dt><dd id="uPrompt">0</dd></div>
+          <div><dt>输出 token（含思考）</dt><dd id="uCompletion">0</dd></div>
+          <div><dt>估算费用</dt><dd id="uCost">¥0.00</dd></div>
+        </dl>
+        <div class="row">
+          <button id="clearCache" type="button" class="ghost">清除翻译缓存</button>
+          <button id="clearKey" type="button" class="ghost danger">清除 API Key</button>
+        </div>
+      </section>
+    </main>
     <script type="module" src="options.js"></script>
   </body>
 </html>
