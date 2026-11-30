@@ -25,6 +25,8 @@ class PageTranslator {
   private settings: PublicSettings = DEFAULT_PUBLIC;
   private status: PageStatus = 'idle';
   private message = '';
+  private active = false;
+  private epoch = 0;
   private injector: Injector;
   private widget: Widget | null = null;
   private domObserver: DomObserver | null = null;
@@ -61,6 +63,7 @@ class PageTranslator {
 
     chrome.runtime.onMessage.addListener((msg: { type?: string }) => {
       if (msg?.type === 'toggle') void this.toggle();
+      else if (msg?.type === 'settings-changed') void this.reloadSettings();
       return undefined;
     });
     this.doc.addEventListener('click', (e) => this.onClick(e), true);
@@ -70,48 +73,35 @@ class PageTranslator {
   }
 
   async start(): Promise<void> {
-    if (this.status === 'translating') return;
+    if (this.active) return;
+    this.epoch++;
+    this.reset();
+    this.active = true;
     const { units, truncated } = extractUnits(this.doc.body);
-    if (!units.length) {
-      this.status = 'error';
-      this.message = '此页面没有可翻译的外文内容';
-      this.syncWidget();
-      return;
-    }
     this.units = new Map(units.map((u) => [u.id, u]));
     this.byEl = new Map(units.map((u) => [u.el, u]));
     this.order = new Map(units.map((u, i) => [u.id, i]));
-    this.queued.clear();
-    this.doneIds.clear();
-    this.pending = [];
     this.nextId = units.length + 1;
     this.status = 'translating';
     this.message = truncated ? `本页内容过多，仅翻译前 ${units.length} 段` : '';
     this.startObservers();
+    if (!units.length) {
+      // 客户端渲染的页面此刻可能还是空壳：保持会话、继续观察，内容到达后再翻
+      this.status = 'idle';
+      this.message = '此页面暂时没有可翻译的外文内容';
+    }
     this.syncWidget();
   }
 
   stop(): void {
-    this.domObserver?.disconnect();
-    this.domObserver = null;
-    this.io?.disconnect();
-    this.io = null;
-    if (this.flushTimer) clearTimeout(this.flushTimer);
-    this.flushTimer = null;
-    this.injector.removeAll();
-    this.units.clear();
-    this.byEl.clear();
-    this.order.clear();
-    this.queued.clear();
-    this.doneIds.clear();
-    this.pending = [];
+    this.epoch++;
+    this.reset();
     this.status = 'idle';
-    this.message = '';
     this.syncWidget();
   }
 
   async toggle(): Promise<void> {
-    if (this.status === 'translating' || this.status === 'done') this.stop();
+    if (this.active) this.stop();
     else await this.start();
   }
 
@@ -132,11 +122,39 @@ class PageTranslator {
     await this.send({ type: 'set-always-translate', host, on });
   }
 
+  private reset(): void {
+    this.domObserver?.disconnect();
+    this.domObserver = null;
+    this.io?.disconnect();
+    this.io = null;
+    if (this.flushTimer) clearTimeout(this.flushTimer);
+    this.flushTimer = null;
+    this.injector.removeAll();
+    this.units.clear();
+    this.byEl.clear();
+    this.order.clear();
+    this.queued.clear();
+    this.doneIds.clear();
+    this.pending = [];
+    this.active = false;
+    this.message = '';
+  }
+
+  private async reloadSettings(): Promise<void> {
+    this.settings = await this.readSettings();
+    this.injector.applyDisplayMode(this.settings.displayMode);
+    this.syncWidget();
+  }
+
   private startObservers(): void {
     if (!this.domObserver) {
       this.domObserver = createDomObserver(
         this.doc.body,
-        { onAdded: (nodes) => this.onNodesAdded(nodes), onTextChanged: (node) => this.onTextChanged(node) },
+        {
+          onAdded: (nodes) => this.onNodesAdded(nodes),
+          onTextChanged: (node) => this.onTextChanged(node),
+          onAttributes: (el) => this.onAttributesChanged(el),
+        },
         (node) => this.isOwnNode(node),
       );
     }
@@ -155,7 +173,7 @@ class PageTranslator {
   }
 
   private onIntersect(entries: IntersectionObserverEntry[]): void {
-    if (this.status !== 'translating' && this.status !== 'done') return;
+    if (!this.active) return;
     let added = false;
     for (const entry of entries) {
       if (!entry.isIntersecting) continue;
@@ -185,15 +203,30 @@ class PageTranslator {
 
   private async flush(): Promise<void> {
     if (!this.pending.length) return;
+    const epoch = this.epoch;
+    this.pruneDetached();
     const units = this.pending.splice(0).sort((a, b) => (this.order.get(a.id) ?? 0) - (this.order.get(b.id) ?? 0));
     for (const unit of units) this.injector.addPlaceholder(unit);
     this.syncWidget();
-    await this.translateUnits(units);
-    if (this.status === 'translating' && this.doneIds.size === this.units.size) this.status = 'done';
+    await this.translateUnits(units, epoch);
+    if (epoch !== this.epoch) return;
+    if (this.active && this.doneIds.size === this.units.size) this.status = 'done';
     this.syncWidget();
   }
 
-  private async translateUnits(units: Unit[]): Promise<void> {
+  private pruneDetached(): void {
+    for (const [id, unit] of [...this.units]) {
+      if (unit.el.isConnected) continue;
+      this.units.delete(id);
+      this.byEl.delete(unit.el);
+      this.order.delete(id);
+      this.queued.delete(id);
+      this.doneIds.delete(id);
+    }
+    this.pending = this.pending.filter((u) => u.el.isConnected);
+  }
+
+  private async translateUnits(units: Unit[], epoch = this.epoch): Promise<void> {
     const items: TranslateItem[] = [];
     for (const unit of units) unit.segments.forEach((text, i) => items.push({ id: `${unit.id}:${i}`, text }));
     const batches = planBatches(items);
@@ -204,6 +237,7 @@ class PageTranslator {
     await Promise.all(
       batches.map(async (batch) => {
         const res = await this.request(batch);
+        if (epoch !== this.epoch) return;
         if (!res.ok) {
           fatals.push(res.error.message);
           return;
@@ -220,6 +254,7 @@ class PageTranslator {
         }
       }),
     );
+    if (epoch !== this.epoch) return;
 
     for (const unit of units) {
       const parts = collected.get(unit.id);
@@ -233,8 +268,14 @@ class PageTranslator {
       }
     }
     if (fatals.length) {
+      // 致命错误（Key 无效、余额不足、模型不可用）：结束会话，错误块留在页面上；
+      // 再点一次「翻译本页」会先恢复原文再重新翻译
       this.status = 'error';
       this.message = fatals[0]!;
+      this.active = false;
+    } else if (this.status === 'error') {
+      this.status = 'translating';
+      this.message = '';
     }
     this.syncWidget();
   }
@@ -270,7 +311,7 @@ class PageTranslator {
   }
 
   private onNodesAdded(nodes: Node[]): void {
-    if (this.status !== 'translating' && this.status !== 'done') return;
+    if (!this.active) return;
     const refreshed = new Set<string>();
     const scanned = new Set<Element>();
     let added = false;
@@ -289,18 +330,30 @@ class PageTranslator {
       const scanRoot = block === this.doc.body ? el : block;
       if (scanned.has(scanRoot)) continue;
       scanned.add(scanRoot);
-      const { units } = extractUnits(scanRoot, { idStart: this.nextId });
-      for (const unit of units) {
-        if (this.byEl.has(unit.el)) continue;
-        this.units.set(unit.id, unit);
-        this.byEl.set(unit.el, unit);
-        this.order.set(unit.id, this.order.size);
-        this.io?.observe(unit.el);
-        added = true;
-      }
-      this.nextId += units.length;
+      if (this.addNewUnits(scanRoot)) added = true;
     }
     if (added) this.syncWidget();
+  }
+
+  private onAttributesChanged(el: Element): void {
+    if (!this.active || this.isOwnNode(el)) return;
+    const block = nearestBlockAncestor(el);
+    this.addNewUnits(block === this.doc.body ? el : block);
+  }
+
+  private addNewUnits(scanRoot: Element): boolean {
+    let added = false;
+    const { units } = extractUnits(scanRoot, { idStart: this.nextId });
+    for (const unit of units) {
+      if (this.byEl.has(unit.el)) continue;
+      this.units.set(unit.id, unit);
+      this.byEl.set(unit.el, unit);
+      this.order.set(unit.id, this.order.size);
+      this.io?.observe(unit.el);
+      added = true;
+    }
+    this.nextId += units.length;
+    return added;
   }
 
   private findOwner(el: Element | null): Unit | undefined {
@@ -327,7 +380,7 @@ class PageTranslator {
   }
 
   private onTextChanged(node: Text): void {
-    if (this.status !== 'translating' && this.status !== 'done') return;
+    if (!this.active) return;
     const owner = this.findOwner(node.parentElement);
     if (owner) this.refreshUnit(owner);
   }
@@ -359,7 +412,7 @@ class PageTranslator {
     const key = `${location.origin}${location.pathname}${location.search}`;
     if (key === this.url) return;
     this.url = key;
-    if (this.status === 'translating' || this.status === 'done') {
+    if (this.active) {
       this.stop();
       void this.start();
     } else {

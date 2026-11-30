@@ -1,11 +1,11 @@
 import { LIMITS } from '../shared/constants.ts';
 
-export function planBatches<T extends { text: string }>(items: T[]): T[][] {
+export function planBatches<T extends { text: string }>(items: T[], firstBatch = true): T[][] {
   const out: T[][] = [];
   let cur: T[] = [];
   let chars = 0;
-  let maxItems: number = LIMITS.firstBatchItems;
-  let maxChars: number = LIMITS.firstBatchChars;
+  let maxItems: number = firstBatch ? LIMITS.firstBatchItems : LIMITS.batchItems;
+  let maxChars: number = firstBatch ? LIMITS.firstBatchChars : LIMITS.batchChars;
   const flush = () => {
     if (!cur.length) return;
     out.push(cur);

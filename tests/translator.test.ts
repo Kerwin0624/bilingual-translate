@@ -123,6 +123,29 @@ test('长度不一致：重试一次后拆半', async () => {
   if (res.ok) assert.deepEqual(res.results.map((r) => r.text).sort(), ['译:1', '译:2']);
 });
 
+test('一条敏感内容只失败它自己，同批其它条目照常翻译', async () => {
+  resetTranslatorState();
+  const deps = makeDeps({}, async (_url, init) => {
+    const texts = textsOf(init);
+    if (texts.includes('BAD')) return baseResp(1026, 'sensitive');
+    return okResponse(texts.map((t) => `译:${t}`));
+  });
+  const res = await translateItems(
+    [
+      { id: 'a', text: 'BAD' },
+      { id: 'b', text: 'good1' },
+      { id: 'c', text: 'good2' },
+    ],
+    deps,
+  );
+  assert.equal(res.ok, true);
+  if (res.ok) {
+    assert.deepEqual(res.results.map((r) => r.id).sort(), ['b', 'c']);
+    assert.deepEqual(res.failed.map((f) => f.id), ['a']);
+    assert.equal(res.failed[0]!.error.code, 'sensitive');
+  }
+});
+
 test('单条仍失败：进入 failed，错误码 format', async () => {
   resetTranslatorState();
   const deps = makeDeps({}, async () => okResponse(['x', 'y']));

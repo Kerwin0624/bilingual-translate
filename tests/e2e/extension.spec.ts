@@ -118,6 +118,47 @@ test('Key 无效时给出明确提示', async ({ context, mock }) => {
   await expect(page.locator('.bt-trans[data-bt-state="error"]').first()).toContainText('API Key 无效');
 });
 
+test('鼠标从圆钮经过间隙移到卡片后仍能点开', async ({ context }) => {
+  const page = await openArticle(context);
+  const ballBox = await page.locator(ball).boundingBox();
+  const segBox = await page.locator('#bt-widget-host .seg button[data-mode="translation-only"]').boundingBox();
+  expect(ballBox).not.toBeNull();
+  expect(segBox).not.toBeNull();
+  await page.mouse.move(ballBox!.x + ballBox!.width / 2, ballBox!.y + ballBox!.height / 2);
+  await page.mouse.move(segBox!.x + segBox!.width / 2, segBox!.y + segBox!.height / 2, { steps: 12 });
+  await page.locator('#bt-widget-host .seg button[data-mode="translation-only"]').click();
+  await expect(page.locator('html')).toHaveClass(/bt-translation-only/);
+});
+
+test('出错后修好再点一次可以重新翻译', async ({ context, mock }) => {
+  mock.setMode('unauthorized');
+  const page = await openArticle(context);
+  await page.locator(ball).click();
+  await expect(page.locator('.bt-trans[data-bt-state="error"]').first()).toContainText('API Key 无效');
+  mock.setMode('ok');
+  await page.locator(ball).click();
+  await expect(page.locator('h1 + .bt-trans')).toContainText('NVIDIA 宣布');
+});
+
+test('隐藏的面板变可见后会被翻译', async ({ context }) => {
+  const page = await openArticle(context);
+  await page.evaluate(() => {
+    const panel = document.createElement('div');
+    panel.id = 'panel';
+    panel.style.display = 'none';
+    panel.innerHTML = '<p>Panel paragraph text</p>';
+    document.body.appendChild(panel);
+  });
+  await page.locator(ball).click();
+  await expect(page.locator('h1 + .bt-trans')).toContainText('NVIDIA 宣布');
+  await page.evaluate(() => {
+    const panel = document.getElementById('panel')!;
+    panel.style.display = 'block';
+    panel.scrollIntoView();
+  });
+  await expect(page.locator('#panel .bt-trans')).toContainText('这是一段测试用的中文译文。');
+});
+
 test('截图：浅色与深色整页、悬浮窗展开态', async ({ context }) => {
   const page = await openArticle(context);
   await page.locator(ball).click();

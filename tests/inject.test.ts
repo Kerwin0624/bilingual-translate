@@ -27,10 +27,21 @@ test('列表项用 child 模式，恢复后一致', () => {
   const { units } = extractUnits(document.body);
   injector.addPlaceholder(units[0]!);
   assert.equal(document.querySelector('li > .bt-trans') !== null, true);
-  assert.equal(document.querySelector('li > span.bt-orig') !== null, true);
+  assert.equal(document.querySelector('li')!.classList.contains('bt-orig-host'), true);
+  assert.equal(document.querySelector('li > span.bt-orig') === null, true);
   injector.setTranslation(units[0]!.id, '第一项');
   injector.removeAll();
   assert.equal(document.body.innerHTML, before);
+});
+
+test('恢复原文时保留页面在翻译期间加上的 class', () => {
+  const { document } = createDom('<p>Hello world.</p>');
+  const injector = new Injector(document);
+  const { units } = extractUnits(document.body);
+  injector.addPlaceholder(units[0]!);
+  document.querySelector('p')!.classList.add('page-added');
+  injector.removeAll();
+  assert.equal(document.querySelector('p')!.className, 'page-added');
 });
 
 test('表格单元用 child 模式', () => {
@@ -97,6 +108,7 @@ test('宿主自身是 flex 容器、父级也是 flex：追加到宿主末尾，
   injector.addPlaceholder(units[0]!);
   assert.equal(document.querySelector('.inner > .bt-trans') !== null, true);
   assert.equal(document.querySelector('.inner > span.bt-orig') === null, true);
+  assert.equal(document.querySelector('.inner')!.classList.contains('bt-orig-host'), true);
   injector.removeAll();
   assert.equal(document.querySelectorAll('.bt-trans').length, 0);
 });

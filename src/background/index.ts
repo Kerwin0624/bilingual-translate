@@ -13,6 +13,12 @@ chrome.storage.onChanged.addListener((changes, area) => {
   if (area !== 'local' || !changes.settings) return;
   const next = changes.settings.newValue as Partial<Settings> | undefined;
   if (next && typeof next.concurrency === 'number') queue.setConcurrency(next.concurrency);
+  void chrome.tabs.query({}).then((tabs) => {
+    for (const tab of tabs) {
+      if (tab.id === undefined) continue;
+      void chrome.tabs.sendMessage(tab.id, { type: 'settings-changed' }).catch(() => {});
+    }
+  });
 });
 const deps: TranslatorDeps = {
   fetch: (input, init) => fetch(input, init),

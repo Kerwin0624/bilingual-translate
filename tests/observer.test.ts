@@ -10,7 +10,7 @@ test('新增节点防抖后回调，忽略插件自身节点', async () => {
   const added: Node[][] = [];
   const observer = createDomObserver(
     document.body,
-    { onAdded: (nodes) => added.push(nodes), onTextChanged: () => {} },
+    { onAdded: (nodes) => added.push(nodes), onTextChanged: () => {}, onAttributes: () => {} },
     (n) => Boolean((n as Element).closest?.('.bt-trans, #bt-widget-host')),
     10,
   );
@@ -27,12 +27,27 @@ test('新增节点防抖后回调，忽略插件自身节点', async () => {
   observer.disconnect();
 });
 
+test('属性变化触发 onAttributes', async () => {
+  const { document } = createDom('<div class="panel" style="display:none"><p>Hidden text</p></div>');
+  const attrs: Element[] = [];
+  const observer = createDomObserver(
+    document.body,
+    { onAdded: () => {}, onTextChanged: () => {}, onAttributes: (el) => attrs.push(el) },
+    () => false,
+    10,
+  );
+  document.querySelector('.panel')!.setAttribute('style', 'display:block');
+  await wait(40);
+  assert.equal(attrs.length, 1);
+  observer.disconnect();
+});
+
 test('文本改写触发 onTextChanged', async () => {
   const { document } = createDom('<p>Hello world.</p>');
   const changed: Text[] = [];
   const observer = createDomObserver(
     document.body,
-    { onAdded: () => {}, onTextChanged: (node) => changed.push(node) },
+    { onAdded: () => {}, onTextChanged: (node) => changed.push(node), onAttributes: () => {} },
     () => false,
     10,
   );

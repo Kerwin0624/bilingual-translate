@@ -38,7 +38,7 @@ const BLOCK_TAGS = new Set([
   'CAPTION', 'DT', 'DD', 'SECTION', 'ARTICLE', 'MAIN', 'HEADER', 'FOOTER', 'ASIDE', 'UL', 'OL',
   'TABLE', 'TR', 'ADDRESS', 'DETAILS', 'SUMMARY', 'FIELDSET', 'FORM', 'HR',
 ]);
-const OWN_CLASSES = ['bt-trans', 'bt-wrap', 'bt-orig'];
+const OWN_CLASSES = ['bt-trans', 'btx-wrap', 'bt-orig', 'bt-orig-host'];
 
 interface Ctx {
   rootEl: Element;
@@ -87,6 +87,8 @@ function hasBlockDescendant(el: Element, ctx: Ctx): boolean {
   let found = false;
   for (const child of Array.from(el.querySelectorAll('*'))) {
     if (SKIP_TAGS.has(child.tagName)) continue;
+    // 插件自己插进去的译文块不算块级后代，否则重新抽取时会把宿主拆成多段
+    if (ctx.ownClasses.some((c) => child.classList.contains(c))) continue;
     if (isBlockLike(child, ctx)) {
       found = true;
       break;
@@ -116,11 +118,11 @@ function shouldSkipText(node: Text, ctx: Ctx, host: Element | null = null): bool
 function findHost(node: Text, ctx: Ctx): HTMLElement | null {
   let el = node.parentElement;
   while (el && el !== ctx.rootEl.parentElement) {
-    if (el.classList.contains('bt-wrap')) return el as HTMLElement;
+    if (el.classList.contains('btx-wrap')) return el as HTMLElement;
     if (isBlockLike(el, ctx)) {
       if (hasBlockDescendant(el, ctx)) {
         const wrap = ctx.doc.createElement('span');
-        wrap.className = 'bt-wrap';
+        wrap.className = 'btx-wrap';
         node.parentNode?.insertBefore(wrap, node);
         wrap.appendChild(node);
         return wrap;
@@ -170,7 +172,13 @@ function collectSegments(host: HTMLElement, ctx: Ctx): string[] {
   let node = walker.nextNode();
   while (node) {
     if (node.nodeType === ELEMENT_NODE && (node as Element).tagName === 'BR') flush();
-    else if (node.nodeType === TEXT_NODE && !shouldSkipText(node as Text, ctx, host)) buf += (node as Text).data;
+    else if (node.nodeType === TEXT_NODE) {
+      const data = (node as Text).data;
+      if (!data.trim()) {
+        // 纯空白文本节点是块之间的分隔，丢掉会把相邻内容粘在一起
+        if (buf) buf += ' ';
+      } else if (!shouldSkipText(node as Text, ctx, host)) buf += data;
+    }
     node = walker.nextNode();
   }
   flush();

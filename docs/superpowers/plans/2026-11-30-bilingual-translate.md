@@ -64,7 +64,7 @@
 ```json @file package.json
 {
   "name": "bilingual-translate",
-  "version": "0.5.0",
+  "version": "0.6.0",
   "private": true,
   "type": "module",
   "description": "把外文网页翻译成中文，原文与译文上下对照的 Chrome 扩展",
@@ -173,15 +173,15 @@ if (watch) {
 {
   "manifest_version": 3,
   "name": "双语对照翻译",
-  "version": "0.5.0",
+  "version": "0.6.0",
   "description": "把外文网页翻译成中文，原文与译文上下对照。",
-  "permissions": ["storage"],
+  "permissions": ["storage", "unlimitedStorage"],
   "host_permissions": [
     "https://api.minimaxi.com/*",
     "https://api.minimax.cn/*",
     "https://api.minimax.io/*"
   ],
-  "optional_host_permissions": ["https://*/*"],
+  "optional_host_permissions": ["https://*/*", "http://*/*"],
   "background": { "service_worker": "background.js", "type": "module" },
   "content_scripts": [
     { "matches": ["<all_urls>"], "js": ["content.js"], "css": ["content.css"], "run_at": "document_idle" }
@@ -451,7 +451,7 @@ export const LIMITS = {
   firstBatchChars: 300,
   batchItems: 20,
   batchChars: 2000,
-  maxUnitsPerPage: 300,
+  maxUnitsPerPage: 2000,
   maxSegmentChars: 1000,
   cacheMaxEntries: 5000,
   requestTimeoutMs: 180_000,
@@ -592,12 +592,30 @@ test('跳过代码、表单、translate=no、隐藏元素、已是中文、纯�
   assert.deepEqual(units.map((u) => u.segments.join('|')), ['Keep this']);
 });
 
-test('容器里的导语包成 bt-wrap，正文段落各自成单元', () => {
+test('容器里的导语包成 btx-wrap，正文段落各自成单元', () => {
   const { document } = createDom('<div>Intro text<p>Body text</p></div>');
   const { units } = extractUnits(document.body);
   assert.equal(units.length, 2);
-  assert.equal(units[0]!.el.classList.contains('bt-wrap'), true);
+  assert.equal(units[0]!.el.classList.contains('btx-wrap'), true);
   assert.deepEqual(units.map((u) => u.segments[0]), ['Intro text', 'Body text']);
+});
+
+test('行内块之间的空白不会被吞掉', () => {
+  const { document } = createDom('<p><span style="display:inline-block">Chip one</span> <span style="display:inline-block">Chip two</span></p>');
+  const { units } = extractUnits(document.body);
+  assert.deepEqual(units[0]!.segments, ['Chip one Chip two']);
+});
+
+test('宿主里已有译文块时重新抽取不会把原文拆成多段', () => {
+  const { document } = createDom('<ul><li>Chief Compliance Officer: <b>NVIDIA</b> has created a new role.</li></ul>');
+  const li = document.querySelector('li')!;
+  const block = document.createElement('div');
+  block.className = 'bt-trans';
+  block.textContent = '译文';
+  li.appendChild(block);
+  const { units } = extractUnits(li, { ignoreMarks: true });
+  assert.equal(units.length, 1);
+  assert.deepEqual(units[0]!.segments, ['Chief Compliance Officer: NVIDIA has created a new role.']);
 });
 
 test('超长段落按句切分', () => {
@@ -620,12 +638,12 @@ test('每页上限', () => {
   assert.equal(truncated, true);
 });
 
-test('ignoreMarks 再扫描：复用已有 bt-wrap，不再嵌套新的', () => {
+test('ignoreMarks 再扫描：复用已有 btx-wrap，不再嵌套新的', () => {
   const { document } = createDom('<div>Intro text<p>Body text</p></div>');
   extractUnits(document.body);
-  assert.equal(document.querySelectorAll('.bt-wrap').length, 1);
+  assert.equal(document.querySelectorAll('.btx-wrap').length, 1);
   const again = extractUnits(document.body, { ignoreMarks: true });
-  assert.equal(document.querySelectorAll('.bt-wrap').length, 1);
+  assert.equal(document.querySelectorAll('.btx-wrap').length, 1);
   assert.deepEqual(again.units.map((u) => u.segments[0]).sort(), ['Body text', 'Intro text']);
 });
 
@@ -691,7 +709,7 @@ const BLOCK_TAGS = new Set([
   'CAPTION', 'DT', 'DD', 'SECTION', 'ARTICLE', 'MAIN', 'HEADER', 'FOOTER', 'ASIDE', 'UL', 'OL',
   'TABLE', 'TR', 'ADDRESS', 'DETAILS', 'SUMMARY', 'FIELDSET', 'FORM', 'HR',
 ]);
-const OWN_CLASSES = ['bt-trans', 'bt-wrap', 'bt-orig'];
+const OWN_CLASSES = ['bt-trans', 'btx-wrap', 'bt-orig', 'bt-orig-host'];
 
 interface Ctx {
   rootEl: Element;
@@ -740,6 +758,8 @@ function hasBlockDescendant(el: Element, ctx: Ctx): boolean {
   let found = false;
   for (const child of Array.from(el.querySelectorAll('*'))) {
     if (SKIP_TAGS.has(child.tagName)) continue;
+    // 插件自己插进去的译文块不算块级后代，否则重新抽取时会把宿主拆成多段
+    if (ctx.ownClasses.some((c) => child.classList.contains(c))) continue;
     if (isBlockLike(child, ctx)) {
       found = true;
       break;
@@ -769,11 +789,11 @@ function shouldSkipText(node: Text, ctx: Ctx, host: Element | null = null): bool
 function findHost(node: Text, ctx: Ctx): HTMLElement | null {
   let el = node.parentElement;
   while (el && el !== ctx.rootEl.parentElement) {
-    if (el.classList.contains('bt-wrap')) return el as HTMLElement;
+    if (el.classList.contains('btx-wrap')) return el as HTMLElement;
     if (isBlockLike(el, ctx)) {
       if (hasBlockDescendant(el, ctx)) {
         const wrap = ctx.doc.createElement('span');
-        wrap.className = 'bt-wrap';
+        wrap.className = 'btx-wrap';
         node.parentNode?.insertBefore(wrap, node);
         wrap.appendChild(node);
         return wrap;
@@ -823,7 +843,13 @@ function collectSegments(host: HTMLElement, ctx: Ctx): string[] {
   let node = walker.nextNode();
   while (node) {
     if (node.nodeType === ELEMENT_NODE && (node as Element).tagName === 'BR') flush();
-    else if (node.nodeType === TEXT_NODE && !shouldSkipText(node as Text, ctx, host)) buf += (node as Text).data;
+    else if (node.nodeType === TEXT_NODE) {
+      const data = (node as Text).data;
+      if (!data.trim()) {
+        // 纯空白文本节点是块之间的分隔，丢掉会把相邻内容粘在一起
+        if (buf) buf += ' ';
+      } else if (!shouldSkipText(node as Text, ctx, host)) buf += data;
+    }
     node = walker.nextNode();
   }
   flush();
@@ -967,10 +993,21 @@ test('列表项用 child 模式，恢复后一致', () => {
   const { units } = extractUnits(document.body);
   injector.addPlaceholder(units[0]!);
   assert.equal(document.querySelector('li > .bt-trans') !== null, true);
-  assert.equal(document.querySelector('li > span.bt-orig') !== null, true);
+  assert.equal(document.querySelector('li')!.classList.contains('bt-orig-host'), true);
+  assert.equal(document.querySelector('li > span.bt-orig') === null, true);
   injector.setTranslation(units[0]!.id, '第一项');
   injector.removeAll();
   assert.equal(document.body.innerHTML, before);
+});
+
+test('恢复原文时保留页面在翻译期间加上的 class', () => {
+  const { document } = createDom('<p>Hello world.</p>');
+  const injector = new Injector(document);
+  const { units } = extractUnits(document.body);
+  injector.addPlaceholder(units[0]!);
+  document.querySelector('p')!.classList.add('page-added');
+  injector.removeAll();
+  assert.equal(document.querySelector('p')!.className, 'page-added');
 });
 
 test('表格单元用 child 模式', () => {
@@ -1037,6 +1074,7 @@ test('宿主自身是 flex 容器、父级也是 flex：追加到宿主末尾，
   injector.addPlaceholder(units[0]!);
   assert.equal(document.querySelector('.inner > .bt-trans') !== null, true);
   assert.equal(document.querySelector('.inner > span.bt-orig') === null, true);
+  assert.equal(document.querySelector('.inner')!.classList.contains('bt-orig-host'), true);
   injector.removeAll();
   assert.equal(document.querySelectorAll('.bt-trans').length, 0);
 });
@@ -1105,6 +1143,8 @@ interface BlockRecord {
   unit: Unit;
 }
 
+const INSIDE_TAGS = new Set(['LI', 'TD', 'TH', 'CAPTION', 'DT', 'DD', 'SUMMARY']);
+
 function isFlexLike(display: string): boolean {
   return display === 'flex' || display === 'grid' || display === 'inline-flex' || display === 'inline-grid';
 }
@@ -1121,7 +1161,8 @@ const SIZE_FACTOR: Record<Unit['kind'], number> = {
 
 export class Injector {
   private records = new Map<string, BlockRecord>();
-  private marked = new Map<HTMLElement, boolean>();
+  private marked = new Set<HTMLElement>();
+  private canvas: CanvasRenderingContext2D | null | undefined;
   private doc: Document;
 
   constructor(doc: Document) {
@@ -1141,20 +1182,16 @@ export class Injector {
     this.showSkeleton(block);
 
     const host = unit.el;
-    const mode = this.insertMode(host);
-    if (mode === 'child') {
-      const wrap = this.doc.createElement('span');
-      wrap.className = 'bt-orig';
-      wrap.setAttribute('data-bt-wrap', '1');
-      while (host.firstChild) wrap.appendChild(host.firstChild);
-      host.appendChild(wrap);
-      host.appendChild(block);
-    } else if (mode === 'append') {
-      host.appendChild(block);
-    } else {
-      this.marked.set(host, host.hasAttribute('class'));
+    if (this.insertMode(host) === 'sibling') {
+      this.marked.add(host);
       host.classList.add('bt-orig');
       host.insertAdjacentElement('afterend', block);
+    } else {
+      // 译文作为宿主的最后一个子节点：不在 ul/ol/table/flex/grid 里新增兄弟节点，
+      // 也不把原子节点包一层（包一层会打断 li > a 这类直接子选择器）
+      this.marked.add(host);
+      host.classList.add('bt-orig-host');
+      host.appendChild(block);
     }
     this.records.set(unit.id, { block, unit });
   }
@@ -1187,17 +1224,16 @@ export class Injector {
     for (const { block } of this.records.values()) block.remove();
     this.records.clear();
     const root = this.doc.body;
-    for (const sel of ['[data-bt-wrap]', '.bt-wrap']) {
-      for (const el of Array.from(root.querySelectorAll<HTMLElement>(sel))) {
-        const parent = el.parentNode;
-        if (!parent) continue;
-        while (el.firstChild) parent.insertBefore(el.firstChild, el);
-        el.remove();
-      }
+    for (const el of Array.from(root.querySelectorAll<HTMLElement>('.btx-wrap'))) {
+      const parent = el.parentNode;
+      if (!parent) continue;
+      while (el.firstChild) parent.insertBefore(el.firstChild, el);
+      el.remove();
     }
-    for (const [el, hadClass] of this.marked) {
-      el.classList.remove('bt-orig');
-      if (!hadClass) el.removeAttribute('class');
+    for (const el of this.marked) {
+      el.classList.remove('bt-orig', 'bt-orig-host');
+      // 只有我们加的类被摘掉后属性为空时才删属性，页面在翻译期间自己加的类要保留
+      if (el.getAttribute('class') === '') el.removeAttribute('class');
     }
     this.marked.clear();
     this.doc.documentElement.classList.remove('bt-translation-only');
@@ -1218,31 +1254,55 @@ export class Injector {
     if (!win) return 'light';
     let el: HTMLElement | null = host;
     while (el) {
-      const match = win.getComputedStyle(el).backgroundColor.match(/rgba?\(([^)]+)\)/);
-      if (match) {
-        const parts = match[1]!.split(',').map((s) => parseFloat(s));
-        const alpha = parts.length > 3 ? parts[3]! : 1;
-        if (alpha > 0.5) {
-          const luminance = (0.2126 * parts[0]! + 0.7152 * parts[1]! + 0.0722 * parts[2]!) / 255;
-          return luminance < 0.4 ? 'dark' : 'light';
-        }
+      const rgba = this.parseColor(win.getComputedStyle(el).backgroundColor);
+      if (rgba && rgba[3] > 0.5) {
+        const luminance = (0.2126 * rgba[0] + 0.7152 * rgba[1] + 0.0722 * rgba[2]) / 255;
+        return luminance < 0.4 ? 'dark' : 'light';
       }
       el = el.parentElement;
     }
     return 'light';
   }
 
-  private insertMode(host: HTMLElement): 'child' | 'sibling' | 'append' {
+  private parseColor(value: string): [number, number, number, number] | null {
+    if (!value || value === 'transparent') return [0, 0, 0, 0];
+    const match = value.match(/rgba?\(([^)]+)\)/);
+    if (match) {
+      const parts = match[1]!.split(',').map((s) => parseFloat(s));
+      return [parts[0] ?? 0, parts[1] ?? 0, parts[2] ?? 0, parts.length > 3 ? (parts[3] ?? 1) : 1];
+    }
+    // oklch() / color(srgb ...) 等新语法：用 1x1 画布读回像素
+    const ctx = this.colorCtx();
+    if (!ctx) return null;
+    ctx.clearRect(0, 0, 1, 1);
+    ctx.fillStyle = '#000000';
+    ctx.fillStyle = value;
+    ctx.fillRect(0, 0, 1, 1);
+    const data = ctx.getImageData(0, 0, 1, 1).data;
+    return [data[0] ?? 0, data[1] ?? 0, data[2] ?? 0, (data[3] ?? 0) / 255];
+  }
+
+  private colorCtx(): CanvasRenderingContext2D | null {
+    if (this.canvas === undefined) {
+      const canvas = this.doc.createElement('canvas');
+      canvas.width = 1;
+      canvas.height = 1;
+      this.canvas = canvas.getContext('2d', { willReadFrequently: true });
+    }
+    return this.canvas;
+  }
+
+  private insertMode(host: HTMLElement): 'sibling' | 'inside' {
     const win = this.doc.defaultView;
-    const display = win?.getComputedStyle(host).display ?? '';
-    const tag = host.tagName;
-    // li / td / th 一律放进宿主内部：在 ul / ol / table 里插兄弟节点会多出非法子节点
-    if (tag === 'LI' || tag === 'TD' || tag === 'TH') return 'child';
+    // 这些标签的父容器只接受特定子节点，插兄弟节点会多出非法子节点
+    if (INSIDE_TAGS.has(host.tagName)) return 'inside';
+    const position = win?.getComputedStyle(host).position ?? '';
+    // 绝对 / 固定定位的宿主：译文必须跟着它走，不能落到正常流里
+    if (position === 'absolute' || position === 'fixed') return 'inside';
     const parent = host.parentElement;
     const parentDisplay = parent && win ? win.getComputedStyle(parent).display : '';
-    if (!isFlexLike(parentDisplay)) return 'sibling';
     // 父级是 flex / grid：作为兄弟节点插入会多出一个 flex / grid 项，把原布局挤坏
-    return isFlexLike(display) ? 'append' : 'child';
+    return isFlexLike(parentDisplay) ? 'inside' : 'sibling';
   }
 }
 ```
@@ -1250,7 +1310,7 @@ export class Injector {
 - [ ] **Step 4: 写样式**
 
 ```css @file src/content/content.css
-.bt-wrap { all: unset; }
+.btx-wrap { all: unset; }
 
 .bt-trans {
   all: unset;
@@ -1312,6 +1372,7 @@ export class Injector {
 }
 
 html.bt-translation-only .bt-orig { display: none !important; }
+html.bt-translation-only .bt-orig-host > :not(.bt-trans) { display: none !important; }
 
 @media (prefers-reduced-motion: reduce) {
   .bt-trans { transition: none; }
@@ -1396,12 +1457,12 @@ Expected: FAIL，提示找不到 `../src/content/batcher.ts`。
 ```ts @file src/content/batcher.ts
 import { LIMITS } from '../shared/constants.ts';
 
-export function planBatches<T extends { text: string }>(items: T[]): T[][] {
+export function planBatches<T extends { text: string }>(items: T[], firstBatch = true): T[][] {
   const out: T[][] = [];
   let cur: T[] = [];
   let chars = 0;
-  let maxItems: number = LIMITS.firstBatchItems;
-  let maxChars: number = LIMITS.firstBatchChars;
+  let maxItems: number = firstBatch ? LIMITS.firstBatchItems : LIMITS.batchItems;
+  let maxChars: number = firstBatch ? LIMITS.firstBatchChars : LIMITS.batchChars;
   const flush = () => {
     if (!cur.length) return;
     out.push(cur);
@@ -1603,24 +1664,31 @@ export interface UsageRecord {
 const KEY = 'usage';
 
 function monthOf(now: Date): string {
-  return now.toISOString().slice(0, 7);
+  return `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}`;
 }
+
+let chain: Promise<void> = Promise.resolve();
 
 function empty(month: string): UsageRecord {
   return { month, requests: 0, promptTokens: 0, completionTokens: 0 };
 }
 
-export async function recordUsage(promptTokens: number, completionTokens: number, now: Date = new Date()): Promise<void> {
-  const month = monthOf(now);
-  const cur = (await chrome.storage.local.get(KEY))[KEY] as UsageRecord | undefined;
-  const base = cur && cur.month === month ? cur : empty(month);
-  const next: UsageRecord = {
-    month,
-    requests: base.requests + 1,
-    promptTokens: base.promptTokens + promptTokens,
-    completionTokens: base.completionTokens + completionTokens,
-  };
-  await chrome.storage.local.set({ [KEY]: next });
+export function recordUsage(promptTokens: number, completionTokens: number, now: Date = new Date()): Promise<void> {
+  // 并发批次同时返回时读-改-写会丢更新：串行化
+  const run = chain.then(async () => {
+    const month = monthOf(now);
+    const cur = (await chrome.storage.local.get(KEY))[KEY] as UsageRecord | undefined;
+    const base = cur && cur.month === month ? cur : empty(month);
+    const next: UsageRecord = {
+      month,
+      requests: base.requests + 1,
+      promptTokens: base.promptTokens + promptTokens,
+      completionTokens: base.completionTokens + completionTokens,
+    };
+    await chrome.storage.local.set({ [KEY]: next });
+  });
+  chain = run.catch(() => {});
+  return run;
 }
 
 export function estimateCost(model: string, promptTokens: number, completionTokens: number): number {
@@ -1770,19 +1838,22 @@ export class TranslationCache {
   async setMany(entries: Map<string, string>): Promise<void> {
     if (!entries.size) return;
     const keys = [...entries.keys()].map(TranslationCache.key);
-    const existing = await this.storage.get(keys);
     const at = this.now();
     const payload: Record<string, Entry> = {};
-    let fresh = 0;
     let i = 0;
-    for (const [, text] of entries) {
-      const key = keys[i++]!;
-      payload[key] = { t: text, at };
-      if (!(key in existing)) fresh++;
+    for (const [, text] of entries) payload[keys[i++]!] = { t: text, at };
+    try {
+      await this.storage.set(payload);
+    } catch {
+      // 配额满：先淘汰最旧的一批再试一次，仍失败就放弃缓存
+      await this.evict();
+      try {
+        await this.storage.set(payload);
+      } catch {
+        return;
+      }
     }
-    await this.storage.set(payload);
-    const total = (await this.countEntries()) + fresh;
-    if (total > this.maxEntries) await this.evict();
+    if ((await this.countEntries()) > this.maxEntries) await this.evict();
   }
 
   async size(): Promise<number> {
@@ -2035,6 +2106,29 @@ test('长度不一致：重试一次后拆半', async () => {
   const res = await translateItems([{ id: 'a', text: '1' }, { id: 'b', text: '2' }], deps);
   assert.equal(res.ok, true);
   if (res.ok) assert.deepEqual(res.results.map((r) => r.text).sort(), ['译:1', '译:2']);
+});
+
+test('一条敏感内容只失败它自己，同批其它条目照常翻译', async () => {
+  resetTranslatorState();
+  const deps = makeDeps({}, async (_url, init) => {
+    const texts = textsOf(init);
+    if (texts.includes('BAD')) return baseResp(1026, 'sensitive');
+    return okResponse(texts.map((t) => `译:${t}`));
+  });
+  const res = await translateItems(
+    [
+      { id: 'a', text: 'BAD' },
+      { id: 'b', text: 'good1' },
+      { id: 'c', text: 'good2' },
+    ],
+    deps,
+  );
+  assert.equal(res.ok, true);
+  if (res.ok) {
+    assert.deepEqual(res.results.map((r) => r.id).sort(), ['b', 'c']);
+    assert.deepEqual(res.failed.map((f) => f.id), ['a']);
+    assert.equal(res.failed[0]!.error.code, 'sensitive');
+  }
 });
 
 test('单条仍失败：进入 failed，错误码 format', async () => {
@@ -2399,17 +2493,35 @@ async function attemptWithRetries(items: TranslateItem[], settings: Settings, de
   }
 }
 
-async function translateBatch(items: TranslateItem[], settings: Settings, deps: TranslatorDeps): Promise<TranslateResult[]> {
+interface BatchOutcome {
+  results: TranslateResult[];
+  failed: FailedItem[];
+}
+
+function describeError(e: unknown): { code: TranslateErrorCode; message: string } {
+  const known = e instanceof RetryableError || e instanceof SplitError;
+  const code: TranslateErrorCode = known ? e.code : 'unknown';
+  const message = known ? e.message : '翻译失败';
+  if (!known) console.warn('[bilingual-translate] 未预期错误', e);
+  return { code, message };
+}
+
+async function translateBatch(items: TranslateItem[], settings: Settings, deps: TranslatorDeps): Promise<BatchOutcome> {
   try {
-    return await attemptWithRetries(items, settings, deps);
+    return { results: await attemptWithRetries(items, settings, deps), failed: [] };
   } catch (e) {
+    if (e instanceof FatalError) throw e;
     if (e instanceof SplitError && items.length > 1) {
       const mid = Math.ceil(items.length / 2);
-      const left = await translateBatch(items.slice(0, mid), settings, deps);
-      const right = await translateBatch(items.slice(mid), settings, deps);
-      return [...left, ...right];
+      const [left, right] = await Promise.all([
+        translateBatch(items.slice(0, mid), settings, deps),
+        translateBatch(items.slice(mid), settings, deps),
+      ]);
+      return { results: [...left.results, ...right.results], failed: [...left.failed, ...right.failed] };
     }
-    throw e;
+    // 叶子失败只标这一条，不连坐同批其它条目
+    const error = describeError(e);
+    return { results: [], failed: items.map((item) => ({ id: item.id, error })) };
   }
 }
 
@@ -2437,7 +2549,7 @@ export async function translateItems(items: TranslateItem[], deps: TranslatorDep
   });
   if (!misses.length) return { ok: true, results, failed: [] };
 
-  const batches = planBatches(misses);
+  const batches = planBatches(misses, false);
   const failed: FailedItem[] = [];
   const fresh = new Map<string, string>();
   const fatals: Array<{ code: TranslateErrorCode; message: string }> = [];
@@ -2445,28 +2557,35 @@ export async function translateItems(items: TranslateItem[], deps: TranslatorDep
   const jobs = batches.map((batch) =>
     deps.queue.run(async () => {
       if (fatals.length) return;
+      const hashById = new Map(batch.map((m) => [m.item.id, m.hash]));
       try {
         const out = await translateBatch(batch.map((m) => m.item), settings, deps);
-        out.forEach((r, i) => {
+        for (const r of out.results) {
           results.push(r);
-          fresh.set(batch[i]!.hash, r.text);
-        });
+          const hash = hashById.get(r.id);
+          if (hash) fresh.set(hash, r.text);
+        }
+        for (const f of out.failed) failed.push(f);
       } catch (e) {
         if (e instanceof FatalError) {
           fatals.push({ code: e.code, message: e.message });
           return;
         }
-        const known = e instanceof RetryableError || e instanceof SplitError;
-        const code: TranslateErrorCode = known ? e.code : 'unknown';
-        const message = known ? e.message : '翻译失败';
-        if (!known) console.warn('[bilingual-translate] 未预期错误', e);
-        for (const m of batch) failed.push({ id: m.item.id, error: { code, message } });
+        const error = describeError(e);
+        for (const m of batch) failed.push({ id: m.item.id, error });
       }
     }),
   );
   await Promise.all(jobs);
   if (fatals.length) return { ok: false, error: fatals[0]! };
-  if (fresh.size) await deps.cache.setMany(fresh);
+  if (fresh.size) {
+    // 缓存写失败（配额满等）不应把已经拿到的译文变成整页失败
+    try {
+      await deps.cache.setMany(fresh);
+    } catch (e) {
+      console.warn('[bilingual-translate] 缓存写入失败', e);
+    }
+  }
   return { ok: true, results, failed };
 }
 
@@ -2533,6 +2652,12 @@ chrome.storage.onChanged.addListener((changes, area) => {
   if (area !== 'local' || !changes.settings) return;
   const next = changes.settings.newValue as Partial<Settings> | undefined;
   if (next && typeof next.concurrency === 'number') queue.setConcurrency(next.concurrency);
+  void chrome.tabs.query({}).then((tabs) => {
+    for (const tab of tabs) {
+      if (tab.id === undefined) continue;
+      void chrome.tabs.sendMessage(tab.id, { type: 'settings-changed' }).catch(() => {});
+    }
+  });
 });
 const deps: TranslatorDeps = {
   fetch: (input, init) => fetch(input, init),
@@ -2786,6 +2911,7 @@ const CSS = `
   font-family: -apple-system, BlinkMacSystemFont, "PingFang SC", "Microsoft YaHei", "Noto Sans CJK SC", sans-serif;
   color: #f2f4f7; pointer-events: none;
 }
+.w:hover { pointer-events: auto; }
 .w[data-pos="bottom-left"] { right: auto; left: 20px; align-items: flex-start; }
 .w[data-pos="right-middle"] { bottom: auto; top: 50%; transform: translateY(-50%); flex-direction: row-reverse; }
 .ball {
@@ -3014,7 +3140,7 @@ test('新增节点防抖后回调，忽略插件自身节点', async () => {
   const added: Node[][] = [];
   const observer = createDomObserver(
     document.body,
-    { onAdded: (nodes) => added.push(nodes), onTextChanged: () => {} },
+    { onAdded: (nodes) => added.push(nodes), onTextChanged: () => {}, onAttributes: () => {} },
     (n) => Boolean((n as Element).closest?.('.bt-trans, #bt-widget-host')),
     10,
   );
@@ -3031,12 +3157,27 @@ test('新增节点防抖后回调，忽略插件自身节点', async () => {
   observer.disconnect();
 });
 
+test('属性变化触发 onAttributes', async () => {
+  const { document } = createDom('<div class="panel" style="display:none"><p>Hidden text</p></div>');
+  const attrs: Element[] = [];
+  const observer = createDomObserver(
+    document.body,
+    { onAdded: () => {}, onTextChanged: () => {}, onAttributes: (el) => attrs.push(el) },
+    () => false,
+    10,
+  );
+  document.querySelector('.panel')!.setAttribute('style', 'display:block');
+  await wait(40);
+  assert.equal(attrs.length, 1);
+  observer.disconnect();
+});
+
 test('文本改写触发 onTextChanged', async () => {
   const { document } = createDom('<p>Hello world.</p>');
   const changed: Text[] = [];
   const observer = createDomObserver(
     document.body,
-    { onAdded: () => {}, onTextChanged: (node) => changed.push(node) },
+    { onAdded: () => {}, onTextChanged: (node) => changed.push(node), onAttributes: () => {} },
     () => false,
     10,
   );
@@ -3065,12 +3206,14 @@ Expected: 全部 PASS。
 export interface ObserverHandlers {
   onAdded(nodes: Node[]): void;
   onTextChanged(node: Text): void;
+  onAttributes(el: Element): void;
 }
 
 export interface DomObserver {
   disconnect(): void;
 }
 
+const ELEMENT_NODE = 1;
 const TEXT_NODE = 3;
 
 export function createDomObserver(
@@ -3078,16 +3221,33 @@ export function createDomObserver(
   handlers: ObserverHandlers,
   isOwnNode: (node: Node) => boolean,
   debounceMs = 400,
+  maxWaitMs = 2000,
 ): DomObserver {
   let timer: ReturnType<typeof setTimeout> | null = null;
+  let firstAt = 0;
   const added: Node[] = [];
   const changed: Text[] = [];
+  const attrs: Element[] = [];
   const flush = () => {
     timer = null;
+    firstAt = 0;
     const nodes = added.splice(0);
     const texts = changed.splice(0);
+    const elements = attrs.splice(0);
     if (nodes.length) handlers.onAdded(nodes);
     for (const node of texts) handlers.onTextChanged(node);
+    for (const el of elements) handlers.onAttributes(el);
+  };
+  const schedule = () => {
+    const now = Date.now();
+    if (!firstAt) firstAt = now;
+    if (timer) clearTimeout(timer);
+    // 页面持续变化时不能被无限推迟：距首次变化超过 maxWait 就立刻处理
+    if (now - firstAt >= maxWaitMs) {
+      flush();
+      return;
+    }
+    timer = setTimeout(flush, debounceMs);
   };
   const win = root.ownerDocument.defaultView;
   if (!win) throw new Error('no window');
@@ -3098,12 +3258,19 @@ export function createDomObserver(
         for (const node of Array.from(record.addedNodes)) if (!isOwnNode(node)) added.push(node);
       } else if (record.type === 'characterData' && record.target.nodeType === TEXT_NODE) {
         changed.push(record.target as Text);
+      } else if (record.type === 'attributes' && record.target.nodeType === ELEMENT_NODE) {
+        attrs.push(record.target as Element);
       }
     }
-    if (timer) clearTimeout(timer);
-    timer = setTimeout(flush, debounceMs);
+    if (added.length || changed.length || attrs.length) schedule();
   });
-  observer.observe(root, { childList: true, subtree: true, characterData: true });
+  observer.observe(root, {
+    childList: true,
+    subtree: true,
+    characterData: true,
+    attributes: true,
+    attributeFilter: ['class', 'style', 'hidden', 'open', 'aria-hidden'],
+  });
   return {
     disconnect() {
       if (timer) clearTimeout(timer);
@@ -3143,6 +3310,8 @@ class PageTranslator {
   private settings: PublicSettings = DEFAULT_PUBLIC;
   private status: PageStatus = 'idle';
   private message = '';
+  private active = false;
+  private epoch = 0;
   private injector: Injector;
   private widget: Widget | null = null;
   private domObserver: DomObserver | null = null;
@@ -3179,6 +3348,7 @@ class PageTranslator {
 
     chrome.runtime.onMessage.addListener((msg: { type?: string }) => {
       if (msg?.type === 'toggle') void this.toggle();
+      else if (msg?.type === 'settings-changed') void this.reloadSettings();
       return undefined;
     });
     this.doc.addEventListener('click', (e) => this.onClick(e), true);
@@ -3188,48 +3358,35 @@ class PageTranslator {
   }
 
   async start(): Promise<void> {
-    if (this.status === 'translating') return;
+    if (this.active) return;
+    this.epoch++;
+    this.reset();
+    this.active = true;
     const { units, truncated } = extractUnits(this.doc.body);
-    if (!units.length) {
-      this.status = 'error';
-      this.message = '此页面没有可翻译的外文内容';
-      this.syncWidget();
-      return;
-    }
     this.units = new Map(units.map((u) => [u.id, u]));
     this.byEl = new Map(units.map((u) => [u.el, u]));
     this.order = new Map(units.map((u, i) => [u.id, i]));
-    this.queued.clear();
-    this.doneIds.clear();
-    this.pending = [];
     this.nextId = units.length + 1;
     this.status = 'translating';
     this.message = truncated ? `本页内容过多，仅翻译前 ${units.length} 段` : '';
     this.startObservers();
+    if (!units.length) {
+      // 客户端渲染的页面此刻可能还是空壳：保持会话、继续观察，内容到达后再翻
+      this.status = 'idle';
+      this.message = '此页面暂时没有可翻译的外文内容';
+    }
     this.syncWidget();
   }
 
   stop(): void {
-    this.domObserver?.disconnect();
-    this.domObserver = null;
-    this.io?.disconnect();
-    this.io = null;
-    if (this.flushTimer) clearTimeout(this.flushTimer);
-    this.flushTimer = null;
-    this.injector.removeAll();
-    this.units.clear();
-    this.byEl.clear();
-    this.order.clear();
-    this.queued.clear();
-    this.doneIds.clear();
-    this.pending = [];
+    this.epoch++;
+    this.reset();
     this.status = 'idle';
-    this.message = '';
     this.syncWidget();
   }
 
   async toggle(): Promise<void> {
-    if (this.status === 'translating' || this.status === 'done') this.stop();
+    if (this.active) this.stop();
     else await this.start();
   }
 
@@ -3250,11 +3407,39 @@ class PageTranslator {
     await this.send({ type: 'set-always-translate', host, on });
   }
 
+  private reset(): void {
+    this.domObserver?.disconnect();
+    this.domObserver = null;
+    this.io?.disconnect();
+    this.io = null;
+    if (this.flushTimer) clearTimeout(this.flushTimer);
+    this.flushTimer = null;
+    this.injector.removeAll();
+    this.units.clear();
+    this.byEl.clear();
+    this.order.clear();
+    this.queued.clear();
+    this.doneIds.clear();
+    this.pending = [];
+    this.active = false;
+    this.message = '';
+  }
+
+  private async reloadSettings(): Promise<void> {
+    this.settings = await this.readSettings();
+    this.injector.applyDisplayMode(this.settings.displayMode);
+    this.syncWidget();
+  }
+
   private startObservers(): void {
     if (!this.domObserver) {
       this.domObserver = createDomObserver(
         this.doc.body,
-        { onAdded: (nodes) => this.onNodesAdded(nodes), onTextChanged: (node) => this.onTextChanged(node) },
+        {
+          onAdded: (nodes) => this.onNodesAdded(nodes),
+          onTextChanged: (node) => this.onTextChanged(node),
+          onAttributes: (el) => this.onAttributesChanged(el),
+        },
         (node) => this.isOwnNode(node),
       );
     }
@@ -3273,7 +3458,7 @@ class PageTranslator {
   }
 
   private onIntersect(entries: IntersectionObserverEntry[]): void {
-    if (this.status !== 'translating' && this.status !== 'done') return;
+    if (!this.active) return;
     let added = false;
     for (const entry of entries) {
       if (!entry.isIntersecting) continue;
@@ -3303,15 +3488,30 @@ class PageTranslator {
 
   private async flush(): Promise<void> {
     if (!this.pending.length) return;
+    const epoch = this.epoch;
+    this.pruneDetached();
     const units = this.pending.splice(0).sort((a, b) => (this.order.get(a.id) ?? 0) - (this.order.get(b.id) ?? 0));
     for (const unit of units) this.injector.addPlaceholder(unit);
     this.syncWidget();
-    await this.translateUnits(units);
-    if (this.status === 'translating' && this.doneIds.size === this.units.size) this.status = 'done';
+    await this.translateUnits(units, epoch);
+    if (epoch !== this.epoch) return;
+    if (this.active && this.doneIds.size === this.units.size) this.status = 'done';
     this.syncWidget();
   }
 
-  private async translateUnits(units: Unit[]): Promise<void> {
+  private pruneDetached(): void {
+    for (const [id, unit] of [...this.units]) {
+      if (unit.el.isConnected) continue;
+      this.units.delete(id);
+      this.byEl.delete(unit.el);
+      this.order.delete(id);
+      this.queued.delete(id);
+      this.doneIds.delete(id);
+    }
+    this.pending = this.pending.filter((u) => u.el.isConnected);
+  }
+
+  private async translateUnits(units: Unit[], epoch = this.epoch): Promise<void> {
     const items: TranslateItem[] = [];
     for (const unit of units) unit.segments.forEach((text, i) => items.push({ id: `${unit.id}:${i}`, text }));
     const batches = planBatches(items);
@@ -3322,6 +3522,7 @@ class PageTranslator {
     await Promise.all(
       batches.map(async (batch) => {
         const res = await this.request(batch);
+        if (epoch !== this.epoch) return;
         if (!res.ok) {
           fatals.push(res.error.message);
           return;
@@ -3338,6 +3539,7 @@ class PageTranslator {
         }
       }),
     );
+    if (epoch !== this.epoch) return;
 
     for (const unit of units) {
       const parts = collected.get(unit.id);
@@ -3351,8 +3553,14 @@ class PageTranslator {
       }
     }
     if (fatals.length) {
+      // 致命错误（Key 无效、余额不足、模型不可用）：结束会话，错误块留在页面上；
+      // 再点一次「翻译本页」会先恢复原文再重新翻译
       this.status = 'error';
       this.message = fatals[0]!;
+      this.active = false;
+    } else if (this.status === 'error') {
+      this.status = 'translating';
+      this.message = '';
     }
     this.syncWidget();
   }
@@ -3388,7 +3596,7 @@ class PageTranslator {
   }
 
   private onNodesAdded(nodes: Node[]): void {
-    if (this.status !== 'translating' && this.status !== 'done') return;
+    if (!this.active) return;
     const refreshed = new Set<string>();
     const scanned = new Set<Element>();
     let added = false;
@@ -3407,18 +3615,30 @@ class PageTranslator {
       const scanRoot = block === this.doc.body ? el : block;
       if (scanned.has(scanRoot)) continue;
       scanned.add(scanRoot);
-      const { units } = extractUnits(scanRoot, { idStart: this.nextId });
-      for (const unit of units) {
-        if (this.byEl.has(unit.el)) continue;
-        this.units.set(unit.id, unit);
-        this.byEl.set(unit.el, unit);
-        this.order.set(unit.id, this.order.size);
-        this.io?.observe(unit.el);
-        added = true;
-      }
-      this.nextId += units.length;
+      if (this.addNewUnits(scanRoot)) added = true;
     }
     if (added) this.syncWidget();
+  }
+
+  private onAttributesChanged(el: Element): void {
+    if (!this.active || this.isOwnNode(el)) return;
+    const block = nearestBlockAncestor(el);
+    this.addNewUnits(block === this.doc.body ? el : block);
+  }
+
+  private addNewUnits(scanRoot: Element): boolean {
+    let added = false;
+    const { units } = extractUnits(scanRoot, { idStart: this.nextId });
+    for (const unit of units) {
+      if (this.byEl.has(unit.el)) continue;
+      this.units.set(unit.id, unit);
+      this.byEl.set(unit.el, unit);
+      this.order.set(unit.id, this.order.size);
+      this.io?.observe(unit.el);
+      added = true;
+    }
+    this.nextId += units.length;
+    return added;
   }
 
   private findOwner(el: Element | null): Unit | undefined {
@@ -3445,7 +3665,7 @@ class PageTranslator {
   }
 
   private onTextChanged(node: Text): void {
-    if (this.status !== 'translating' && this.status !== 'done') return;
+    if (!this.active) return;
     const owner = this.findOwner(node.parentElement);
     if (owner) this.refreshUnit(owner);
   }
@@ -3477,7 +3697,7 @@ class PageTranslator {
     const key = `${location.origin}${location.pathname}${location.search}`;
     if (key === this.url) return;
     this.url = key;
-    if (this.status === 'translating' || this.status === 'done') {
+    if (this.active) {
       this.stop();
       void this.start();
     } else {
@@ -4231,6 +4451,47 @@ test('Key 无效时给出明确提示', async ({ context, mock }) => {
   const page = await openArticle(context);
   await page.locator(ball).click();
   await expect(page.locator('.bt-trans[data-bt-state="error"]').first()).toContainText('API Key 无效');
+});
+
+test('鼠标从圆钮经过间隙移到卡片后仍能点开', async ({ context }) => {
+  const page = await openArticle(context);
+  const ballBox = await page.locator(ball).boundingBox();
+  const segBox = await page.locator('#bt-widget-host .seg button[data-mode="translation-only"]').boundingBox();
+  expect(ballBox).not.toBeNull();
+  expect(segBox).not.toBeNull();
+  await page.mouse.move(ballBox!.x + ballBox!.width / 2, ballBox!.y + ballBox!.height / 2);
+  await page.mouse.move(segBox!.x + segBox!.width / 2, segBox!.y + segBox!.height / 2, { steps: 12 });
+  await page.locator('#bt-widget-host .seg button[data-mode="translation-only"]').click();
+  await expect(page.locator('html')).toHaveClass(/bt-translation-only/);
+});
+
+test('出错后修好再点一次可以重新翻译', async ({ context, mock }) => {
+  mock.setMode('unauthorized');
+  const page = await openArticle(context);
+  await page.locator(ball).click();
+  await expect(page.locator('.bt-trans[data-bt-state="error"]').first()).toContainText('API Key 无效');
+  mock.setMode('ok');
+  await page.locator(ball).click();
+  await expect(page.locator('h1 + .bt-trans')).toContainText('NVIDIA 宣布');
+});
+
+test('隐藏的面板变可见后会被翻译', async ({ context }) => {
+  const page = await openArticle(context);
+  await page.evaluate(() => {
+    const panel = document.createElement('div');
+    panel.id = 'panel';
+    panel.style.display = 'none';
+    panel.innerHTML = '<p>Panel paragraph text</p>';
+    document.body.appendChild(panel);
+  });
+  await page.locator(ball).click();
+  await expect(page.locator('h1 + .bt-trans')).toContainText('NVIDIA 宣布');
+  await page.evaluate(() => {
+    const panel = document.getElementById('panel')!;
+    panel.style.display = 'block';
+    panel.scrollIntoView();
+  });
+  await expect(page.locator('#panel .bt-trans')).toContainText('这是一段测试用的中文译文。');
 });
 
 test('截图：浅色与深色整页、悬浮窗展开态', async ({ context }) => {

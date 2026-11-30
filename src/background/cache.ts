@@ -43,19 +43,22 @@ export class TranslationCache {
   async setMany(entries: Map<string, string>): Promise<void> {
     if (!entries.size) return;
     const keys = [...entries.keys()].map(TranslationCache.key);
-    const existing = await this.storage.get(keys);
     const at = this.now();
     const payload: Record<string, Entry> = {};
-    let fresh = 0;
     let i = 0;
-    for (const [, text] of entries) {
-      const key = keys[i++]!;
-      payload[key] = { t: text, at };
-      if (!(key in existing)) fresh++;
+    for (const [, text] of entries) payload[keys[i++]!] = { t: text, at };
+    try {
+      await this.storage.set(payload);
+    } catch {
+      // 配额满：先淘汰最旧的一批再试一次，仍失败就放弃缓存
+      await this.evict();
+      try {
+        await this.storage.set(payload);
+      } catch {
+        return;
+      }
     }
-    await this.storage.set(payload);
-    const total = (await this.countEntries()) + fresh;
-    if (total > this.maxEntries) await this.evict();
+    if ((await this.countEntries()) > this.maxEntries) await this.evict();
   }
 
   async size(): Promise<number> {

@@ -20,7 +20,7 @@ export const LIMITS = {
   firstBatchChars: 300,
   batchItems: 20,
   batchChars: 2000,
-  maxUnitsPerPage: 300,
+  maxUnitsPerPage: 2000,
   maxSegmentChars: 1000,
   cacheMaxEntries: 5000,
   requestTimeoutMs: 180_000,

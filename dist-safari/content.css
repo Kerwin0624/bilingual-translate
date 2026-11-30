@@ -1,4 +1,4 @@
-.bt-wrap { all: unset; }
+.btx-wrap { all: unset; }
 
 .bt-trans {
   all: unset;
@@ -60,6 +60,7 @@
 }
 
 html.bt-translation-only .bt-orig { display: none !important; }
+html.bt-translation-only .bt-orig-host > :not(.bt-trans) { display: none !important; }
 
 @media (prefers-reduced-motion: reduce) {
   .bt-trans { transition: none; }

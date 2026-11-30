@@ -31,6 +31,7 @@ const CSS = `
   font-family: -apple-system, BlinkMacSystemFont, "PingFang SC", "Microsoft YaHei", "Noto Sans CJK SC", sans-serif;
   color: #f2f4f7; pointer-events: none;
 }
+.w:hover { pointer-events: auto; }
 .w[data-pos="bottom-left"] { right: auto; left: 20px; align-items: flex-start; }
 .w[data-pos="right-middle"] { bottom: auto; top: 50%; transform: translateY(-50%); flex-direction: row-reverse; }
 .ball {

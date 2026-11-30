@@ -41,12 +41,30 @@ test('跳过代码、表单、translate=no、隐藏元素、已是中文、纯�
   assert.deepEqual(units.map((u) => u.segments.join('|')), ['Keep this']);
 });
 
-test('容器里的导语包成 bt-wrap，正文段落各自成单元', () => {
+test('容器里的导语包成 btx-wrap，正文段落各自成单元', () => {
   const { document } = createDom('<div>Intro text<p>Body text</p></div>');
   const { units } = extractUnits(document.body);
   assert.equal(units.length, 2);
-  assert.equal(units[0]!.el.classList.contains('bt-wrap'), true);
+  assert.equal(units[0]!.el.classList.contains('btx-wrap'), true);
   assert.deepEqual(units.map((u) => u.segments[0]), ['Intro text', 'Body text']);
+});
+
+test('行内块之间的空白不会被吞掉', () => {
+  const { document } = createDom('<p><span style="display:inline-block">Chip one</span> <span style="display:inline-block">Chip two</span></p>');
+  const { units } = extractUnits(document.body);
+  assert.deepEqual(units[0]!.segments, ['Chip one Chip two']);
+});
+
+test('宿主里已有译文块时重新抽取不会把原文拆成多段', () => {
+  const { document } = createDom('<ul><li>Chief Compliance Officer: <b>NVIDIA</b> has created a new role.</li></ul>');
+  const li = document.querySelector('li')!;
+  const block = document.createElement('div');
+  block.className = 'bt-trans';
+  block.textContent = '译文';
+  li.appendChild(block);
+  const { units } = extractUnits(li, { ignoreMarks: true });
+  assert.equal(units.length, 1);
+  assert.deepEqual(units[0]!.segments, ['Chief Compliance Officer: NVIDIA has created a new role.']);
 });
 
 test('超长段落按句切分', () => {
@@ -69,12 +87,12 @@ test('每页上限', () => {
   assert.equal(truncated, true);
 });
 
-test('ignoreMarks 再扫描：复用已有 bt-wrap，不再嵌套新的', () => {
+test('ignoreMarks 再扫描：复用已有 btx-wrap，不再嵌套新的', () => {
   const { document } = createDom('<div>Intro text<p>Body text</p></div>');
   extractUnits(document.body);
-  assert.equal(document.querySelectorAll('.bt-wrap').length, 1);
+  assert.equal(document.querySelectorAll('.btx-wrap').length, 1);
   const again = extractUnits(document.body, { ignoreMarks: true });
-  assert.equal(document.querySelectorAll('.bt-wrap').length, 1);
+  assert.equal(document.querySelectorAll('.btx-wrap').length, 1);
   assert.deepEqual(again.units.map((u) => u.segments[0]).sort(), ['Body text', 'Intro text']);
 });
 

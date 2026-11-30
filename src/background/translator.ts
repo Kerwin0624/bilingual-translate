@@ -212,17 +212,35 @@ async function attemptWithRetries(items: TranslateItem[], settings: Settings, de
   }
 }
 
-async function translateBatch(items: TranslateItem[], settings: Settings, deps: TranslatorDeps): Promise<TranslateResult[]> {
+interface BatchOutcome {
+  results: TranslateResult[];
+  failed: FailedItem[];
+}
+
+function describeError(e: unknown): { code: TranslateErrorCode; message: string } {
+  const known = e instanceof RetryableError || e instanceof SplitError;
+  const code: TranslateErrorCode = known ? e.code : 'unknown';
+  const message = known ? e.message : '翻译失败';
+  if (!known) console.warn('[bilingual-translate] 未预期错误', e);
+  return { code, message };
+}
+
+async function translateBatch(items: TranslateItem[], settings: Settings, deps: TranslatorDeps): Promise<BatchOutcome> {
   try {
-    return await attemptWithRetries(items, settings, deps);
+    return { results: await attemptWithRetries(items, settings, deps), failed: [] };
   } catch (e) {
+    if (e instanceof FatalError) throw e;
     if (e instanceof SplitError && items.length > 1) {
       const mid = Math.ceil(items.length / 2);
-      const left = await translateBatch(items.slice(0, mid), settings, deps);
-      const right = await translateBatch(items.slice(mid), settings, deps);
-      return [...left, ...right];
+      const [left, right] = await Promise.all([
+        translateBatch(items.slice(0, mid), settings, deps),
+        translateBatch(items.slice(mid), settings, deps),
+      ]);
+      return { results: [...left.results, ...right.results], failed: [...left.failed, ...right.failed] };
     }
-    throw e;
+    // 叶子失败只标这一条，不连坐同批其它条目
+    const error = describeError(e);
+    return { results: [], failed: items.map((item) => ({ id: item.id, error })) };
   }
 }
 
@@ -250,7 +268,7 @@ export async function translateItems(items: TranslateItem[], deps: TranslatorDep
   });
   if (!misses.length) return { ok: true, results, failed: [] };
 
-  const batches = planBatches(misses);
+  const batches = planBatches(misses, false);
   const failed: FailedItem[] = [];
   const fresh = new Map<string, string>();
   const fatals: Array<{ code: TranslateErrorCode; message: string }> = [];
@@ -258,28 +276,35 @@ export async function translateItems(items: TranslateItem[], deps: TranslatorDep
   const jobs = batches.map((batch) =>
     deps.queue.run(async () => {
       if (fatals.length) return;
+      const hashById = new Map(batch.map((m) => [m.item.id, m.hash]));
       try {
         const out = await translateBatch(batch.map((m) => m.item), settings, deps);
-        out.forEach((r, i) => {
+        for (const r of out.results) {
           results.push(r);
-          fresh.set(batch[i]!.hash, r.text);
-        });
+          const hash = hashById.get(r.id);
+          if (hash) fresh.set(hash, r.text);
+        }
+        for (const f of out.failed) failed.push(f);
       } catch (e) {
         if (e instanceof FatalError) {
           fatals.push({ code: e.code, message: e.message });
           return;
         }
-        const known = e instanceof RetryableError || e instanceof SplitError;
-        const code: TranslateErrorCode = known ? e.code : 'unknown';
-        const message = known ? e.message : '翻译失败';
-        if (!known) console.warn('[bilingual-translate] 未预期错误', e);
-        for (const m of batch) failed.push({ id: m.item.id, error: { code, message } });
+        const error = describeError(e);
+        for (const m of batch) failed.push({ id: m.item.id, error });
       }
     }),
   );
   await Promise.all(jobs);
   if (fatals.length) return { ok: false, error: fatals[0]! };
-  if (fresh.size) await deps.cache.setMany(fresh);
+  if (fresh.size) {
+    // 缓存写失败（配额满等）不应把已经拿到的译文变成整页失败
+    try {
+      await deps.cache.setMany(fresh);
+    } catch (e) {
+      console.warn('[bilingual-translate] 缓存写入失败', e);
+    }
+  }
   return { ok: true, results, failed };
 }
 
