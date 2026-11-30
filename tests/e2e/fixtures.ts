@@ -1,0 +1,50 @@
+import { chromium, test as base, type BrowserContext, type Worker } from '@playwright/test';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { startMockServer, type MockServer } from './mock-server.ts';
+
+const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..');
+const extPath = path.join(root, 'dist-e2e');
+
+export const test = base.extend<{ context: BrowserContext; sw: Worker; extId: string; mock: MockServer }>({
+  mock: async ({}, use) => {
+    const server = await startMockServer();
+    await use(server);
+    await server.close();
+  },
+  context: async ({ mock }, use) => {
+    const context = await chromium.launchPersistentContext('', {
+      channel: 'chromium',
+      args: [`--disable-extensions-except=${extPath}`, `--load-extension=${extPath}`],
+    });
+    let [sw] = context.serviceWorkers();
+    if (!sw) sw = await context.waitForEvent('serviceworker');
+    await sw.evaluate(async (baseUrl: string) => {
+      await chrome.storage.local.set({
+        settings: {
+          apiKey: 'test-key',
+          baseUrl,
+          model: 'MiniMax-M3.1-Flash',
+          reasoningEffort: 'max',
+          displayMode: 'bilingual',
+          alwaysTranslateHosts: [],
+          disabledHosts: [],
+          widgetPosition: 'bottom-right',
+          hasApiKey: true,
+        },
+      });
+    }, mock.baseUrl);
+    await use(context);
+    await context.close();
+  },
+  sw: async ({ context }, use) => {
+    let [sw] = context.serviceWorkers();
+    if (!sw) sw = await context.waitForEvent('serviceworker');
+    await use(sw);
+  },
+  extId: async ({ sw }, use) => {
+    await use(new URL(sw.url()).host);
+  },
+});
+
+export { expect } from '@playwright/test';

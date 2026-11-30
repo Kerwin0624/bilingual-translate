@@ -268,9 +268,10 @@ export async function translateItems(items: TranslateItem[], deps: TranslatorDep
           fatals.push({ code: e.code, message: e.message });
           return;
         }
-        const code: TranslateErrorCode =
-          e instanceof RetryableError || e instanceof SplitError ? e.code : 'unknown';
-        const message = e instanceof Error ? e.message : '翻译失败';
+        const known = e instanceof RetryableError || e instanceof SplitError;
+        const code: TranslateErrorCode = known ? e.code : 'unknown';
+        const message = known ? e.message : '翻译失败';
+        if (!known) console.warn('[bilingual-translate] 未预期错误', e);
         for (const m of batch) failed.push({ id: m.item.id, error: { code, message } });
       }
     }),

@@ -2265,9 +2265,10 @@ export async function translateItems(items: TranslateItem[], deps: TranslatorDep
           fatals.push({ code: e.code, message: e.message });
           return;
         }
-        const code: TranslateErrorCode =
-          e instanceof RetryableError || e instanceof SplitError ? e.code : 'unknown';
-        const message = e instanceof Error ? e.message : '翻译失败';
+        const known = e instanceof RetryableError || e instanceof SplitError;
+        const code: TranslateErrorCode = known ? e.code : 'unknown';
+        const message = known ? e.message : '翻译失败';
+        if (!known) console.warn('[bilingual-translate] 未预期错误', e);
         for (const m of batch) failed.push({ id: m.item.id, error: { code, message } });
       }
     }),
@@ -2337,7 +2338,7 @@ import { getUsage } from './usage.ts';
 const cache = new TranslationCache(chrome.storage.local);
 const queue = new TaskQueue(LIMITS.concurrency);
 const deps: TranslatorDeps = {
-  fetch,
+  fetch: (input, init) => fetch(input, init),
   getSettings,
   cache,
   queue,
@@ -2432,9 +2433,6 @@ chrome.commands.onCommand.addListener((command) => {
   });
 });
 
-chrome.runtime.onInstalled.addListener(() => {
-  void saveSettings({});
-});
 ```
 
 - [ ] **Step 2: 类型检查与构建**
@@ -3784,7 +3782,7 @@ async function openArticle(context: BrowserContext) {
   );
   const page = await context.newPage();
   await page.goto('https://example.com/article');
-  await page.waitForSelector('#bt-widget-host');
+  await page.waitForSelector('#bt-widget-host', { state: 'attached' });
   return page;
 }
 

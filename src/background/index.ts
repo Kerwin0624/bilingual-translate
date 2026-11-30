@@ -9,7 +9,7 @@ import { getUsage } from './usage.ts';
 const cache = new TranslationCache(chrome.storage.local);
 const queue = new TaskQueue(LIMITS.concurrency);
 const deps: TranslatorDeps = {
-  fetch,
+  fetch: (input, init) => fetch(input, init),
   getSettings,
   cache,
   queue,
@@ -104,6 +104,3 @@ chrome.commands.onCommand.addListener((command) => {
   });
 });
 
-chrome.runtime.onInstalled.addListener(() => {
-  void saveSettings({});
-});
