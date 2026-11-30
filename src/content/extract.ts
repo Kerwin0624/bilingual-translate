@@ -1,0 +1,247 @@
+import { LIMITS } from '../shared/constants.ts';
+import { hasLetter, looksChinese } from '../shared/lang.ts';
+
+export type UnitKind = 'heading' | 'paragraph' | 'list-item' | 'quote' | 'cell' | 'caption' | 'other';
+
+export interface Unit {
+  id: string;
+  el: HTMLElement;
+  kind: UnitKind;
+  segments: string[];
+  fontSize: number;
+}
+
+export interface ExtractResult {
+  units: Unit[];
+  truncated: boolean;
+}
+
+export interface ExtractOptions {
+  maxUnits?: number;
+  maxSegmentChars?: number;
+  idStart?: number;
+  ignoreMarks?: boolean;
+}
+
+const ELEMENT_NODE = 1;
+const TEXT_NODE = 3;
+const SHOW_ELEMENT = 1;
+const SHOW_TEXT = 4;
+
+const SKIP_TAGS = new Set([
+  'SCRIPT', 'STYLE', 'NOSCRIPT', 'TEMPLATE', 'CODE', 'PRE', 'KBD', 'SAMP', 'VAR',
+  'TEXTAREA', 'INPUT', 'SELECT', 'OPTION', 'SVG', 'MATH', 'CANVAS', 'IFRAME', 'AUDIO', 'VIDEO',
+]);
+const BLOCK_DISPLAYS = new Set(['block', 'list-item', 'table-cell', 'table-caption', 'flow-root', 'flex', 'grid']);
+const BLOCK_TAGS = new Set([
+  'P', 'DIV', 'H1', 'H2', 'H3', 'H4', 'H5', 'H6', 'LI', 'TD', 'TH', 'BLOCKQUOTE', 'FIGCAPTION',
+  'CAPTION', 'DT', 'DD', 'SECTION', 'ARTICLE', 'MAIN', 'HEADER', 'FOOTER', 'ASIDE', 'UL', 'OL',
+  'TABLE', 'TR', 'ADDRESS', 'DETAILS', 'SUMMARY', 'FIELDSET', 'FORM', 'HR',
+]);
+const OWN_CLASSES = ['bt-trans', 'bt-wrap', 'bt-orig'];
+
+interface Ctx {
+  rootEl: Element;
+  doc: Document;
+  win: Window;
+  display: WeakMap<Element, string>;
+  hidden: WeakMap<Element, boolean>;
+  hasBlock: WeakMap<Element, boolean>;
+  maxSeg: number;
+  ownClasses: string[];
+}
+
+function displayOf(el: Element, ctx: Ctx): string {
+  const hit = ctx.display.get(el);
+  if (hit !== undefined) return hit;
+  const computed = ctx.win.getComputedStyle(el).display;
+  const value = computed ? computed : BLOCK_TAGS.has(el.tagName) ? 'block' : 'inline';
+  ctx.display.set(el, value);
+  return value;
+}
+
+function isBlockLike(el: Element, ctx: Ctx): boolean {
+  return BLOCK_DISPLAYS.has(displayOf(el, ctx));
+}
+
+function isHidden(el: Element, ctx: Ctx): boolean {
+  const hit = ctx.hidden.get(el);
+  if (hit !== undefined) return hit;
+  let cur: Element | null = el;
+  let hidden = false;
+  while (cur && cur !== ctx.rootEl.parentElement) {
+    const cs = ctx.win.getComputedStyle(cur);
+    if (cs.display === 'none' || cs.visibility === 'hidden' || (cur as HTMLElement).hidden) {
+      hidden = true;
+      break;
+    }
+    cur = cur.parentElement;
+  }
+  ctx.hidden.set(el, hidden);
+  return hidden;
+}
+
+function hasBlockDescendant(el: Element, ctx: Ctx): boolean {
+  const hit = ctx.hasBlock.get(el);
+  if (hit !== undefined) return hit;
+  let found = false;
+  for (const child of Array.from(el.querySelectorAll('*'))) {
+    if (SKIP_TAGS.has(child.tagName)) continue;
+    if (isBlockLike(child, ctx)) {
+      found = true;
+      break;
+    }
+  }
+  ctx.hasBlock.set(el, found);
+  return found;
+}
+
+function shouldSkipText(node: Text, ctx: Ctx, host: Element | null = null): boolean {
+  let el: Element | null = node.parentElement;
+  if (!el) return true;
+  while (el && el !== ctx.rootEl.parentElement) {
+    const cur: Element = el;
+    if (SKIP_TAGS.has(cur.tagName)) return true;
+    if (cur.hasAttribute('contenteditable') && cur.getAttribute('contenteditable') !== 'false') return true;
+    if (cur.getAttribute('translate') === 'no') return true;
+    if (cur.getAttribute('aria-hidden') === 'true') return true;
+    if (cur !== host && ctx.ownClasses.some((c) => cur.classList.contains(c))) return true;
+    el = cur.parentElement;
+  }
+  if (!node.data.trim()) return true;
+  const parent = node.parentElement;
+  return parent ? isHidden(parent, ctx) : true;
+}
+
+function findHost(node: Text, ctx: Ctx): HTMLElement | null {
+  let el = node.parentElement;
+  while (el && el !== ctx.rootEl.parentElement) {
+    if (isBlockLike(el, ctx)) {
+      if (hasBlockDescendant(el, ctx)) {
+        const wrap = ctx.doc.createElement('span');
+        wrap.className = 'bt-wrap';
+        node.parentNode?.insertBefore(wrap, node);
+        wrap.appendChild(node);
+        return wrap;
+      }
+      return el as HTMLElement;
+    }
+    el = el.parentElement;
+  }
+  return null;
+}
+
+function normalize(text: string): string {
+  return text.replace(/\s+/g, ' ').trim();
+}
+
+export function splitLongSegment(text: string, maxChars: number): string[] {
+  if (text.length <= maxChars) return [text];
+  const sentences = text.split(/(?<=[.!?。！？])\s+/);
+  const out: string[] = [];
+  let cur = '';
+  for (const s of sentences) {
+    const candidate = cur ? `${cur} ${s}` : s;
+    if (cur && candidate.length > maxChars) {
+      out.push(cur);
+      cur = s;
+    } else {
+      cur = candidate;
+    }
+    while (cur.length > maxChars) {
+      out.push(cur.slice(0, maxChars));
+      cur = cur.slice(maxChars);
+    }
+  }
+  if (cur) out.push(cur);
+  return out;
+}
+
+function collectSegments(host: HTMLElement, ctx: Ctx): string[] {
+  const walker = ctx.doc.createTreeWalker(host, SHOW_ELEMENT | SHOW_TEXT);
+  const segs: string[] = [];
+  let buf = '';
+  const flush = () => {
+    const t = normalize(buf);
+    if (t && /[\p{L}\p{N}]/u.test(t)) segs.push(t);
+    buf = '';
+  };
+  let node = walker.nextNode();
+  while (node) {
+    if (node.nodeType === ELEMENT_NODE && (node as Element).tagName === 'BR') flush();
+    else if (node.nodeType === TEXT_NODE && !shouldSkipText(node as Text, ctx, host)) buf += (node as Text).data;
+    node = walker.nextNode();
+  }
+  flush();
+  return segs.flatMap((s) => splitLongSegment(s, ctx.maxSeg));
+}
+
+function kindOf(el: HTMLElement): UnitKind {
+  const tag = el.tagName;
+  if (/^H[1-6]$/.test(tag)) return 'heading';
+  if (tag === 'LI') return 'list-item';
+  if (tag === 'BLOCKQUOTE') return 'quote';
+  if (tag === 'TD' || tag === 'TH') return 'cell';
+  if (tag === 'FIGCAPTION' || tag === 'CAPTION') return 'caption';
+  if (tag === 'P') return 'paragraph';
+  if (el.classList.contains('bt-wrap')) {
+    return el.parentElement?.tagName === 'LI' ? 'list-item' : 'paragraph';
+  }
+  return 'other';
+}
+
+export function extractUnits(root: Element, opts: ExtractOptions = {}): ExtractResult {
+  const doc = root.ownerDocument;
+  const win = doc.defaultView;
+  if (!win) return { units: [], truncated: false };
+  const ctx: Ctx = {
+    rootEl: root,
+    doc,
+    win,
+    display: new WeakMap(),
+    hidden: new WeakMap(),
+    hasBlock: new WeakMap(),
+    maxSeg: opts.maxSegmentChars ?? LIMITS.maxSegmentChars,
+    ownClasses: opts.ignoreMarks ? ['bt-trans'] : OWN_CLASSES,
+  };
+  const maxUnits = opts.maxUnits ?? LIMITS.maxUnitsPerPage;
+  const idStart = opts.idStart ?? 1;
+
+  const walker = doc.createTreeWalker(root, SHOW_TEXT);
+  const texts: Text[] = [];
+  let n = walker.nextNode();
+  while (n) {
+    const text = (n as Text).data;
+    if (!shouldSkipText(n as Text, ctx) && hasLetter(text) && !looksChinese(text)) texts.push(n as Text);
+    n = walker.nextNode();
+  }
+
+  const seen = new WeakSet<Element>();
+  const units: Unit[] = [];
+  let truncated = false;
+  for (const node of texts) {
+    if (!node.parentElement) continue;
+    const host = findHost(node, ctx);
+    if (!host || seen.has(host)) continue;
+    seen.add(host);
+    const segments = collectSegments(host, ctx);
+    if (!segments.length) continue;
+    if (units.length >= maxUnits) {
+      truncated = true;
+      break;
+    }
+    const fontSize = parseFloat(win.getComputedStyle(host).fontSize) || 16;
+    units.push({ id: `u${idStart + units.length}`, el: host, kind: kindOf(host), segments, fontSize });
+  }
+  return { units, truncated };
+}
+
+export function prioritizeUnits(units: Unit[], viewHeight: number): Unit[] {
+  const inView: Unit[] = [];
+  const rest: Unit[] = [];
+  for (const u of units) {
+    const rect = u.el.getBoundingClientRect();
+    (rect.top < viewHeight && rect.bottom > 0 ? inView : rest).push(u);
+  }
+  return [...inView, ...rest];
+}

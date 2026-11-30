@@ -657,10 +657,14 @@ export interface ExtractResult {
 export interface ExtractOptions {
   maxUnits?: number;
   maxSegmentChars?: number;
+  idStart?: number;
+  ignoreMarks?: boolean;
 }
 
 const ELEMENT_NODE = 1;
 const TEXT_NODE = 3;
+const SHOW_ELEMENT = 1;
+const SHOW_TEXT = 4;
 
 const SKIP_TAGS = new Set([
   'SCRIPT', 'STYLE', 'NOSCRIPT', 'TEMPLATE', 'CODE', 'PRE', 'KBD', 'SAMP', 'VAR',
@@ -682,6 +686,7 @@ interface Ctx {
   hidden: WeakMap<Element, boolean>;
   hasBlock: WeakMap<Element, boolean>;
   maxSeg: number;
+  ownClasses: string[];
 }
 
 function displayOf(el: Element, ctx: Ctx): string {
@@ -729,7 +734,7 @@ function hasBlockDescendant(el: Element, ctx: Ctx): boolean {
   return found;
 }
 
-function shouldSkipText(node: Text, ctx: Ctx): boolean {
+function shouldSkipText(node: Text, ctx: Ctx, host: Element | null = null): boolean {
   let el: Element | null = node.parentElement;
   if (!el) return true;
   while (el && el !== ctx.rootEl.parentElement) {
@@ -738,12 +743,12 @@ function shouldSkipText(node: Text, ctx: Ctx): boolean {
     if (cur.hasAttribute('contenteditable') && cur.getAttribute('contenteditable') !== 'false') return true;
     if (cur.getAttribute('translate') === 'no') return true;
     if (cur.getAttribute('aria-hidden') === 'true') return true;
-    if (OWN_CLASSES.some((c) => cur.classList.contains(c))) return true;
+    if (cur !== host && ctx.ownClasses.some((c) => cur.classList.contains(c))) return true;
     el = cur.parentElement;
   }
-  const text = node.data.trim();
-  if (!text || !hasLetter(text) || looksChinese(text)) return true;
-  return isHidden(node.parentElement, ctx);
+  if (!node.data.trim()) return true;
+  const parent = node.parentElement;
+  return parent ? isHidden(parent, ctx) : true;
 }
 
 function findHost(node: Text, ctx: Ctx): HTMLElement | null {
@@ -791,18 +796,18 @@ export function splitLongSegment(text: string, maxChars: number): string[] {
 }
 
 function collectSegments(host: HTMLElement, ctx: Ctx): string[] {
-  const walker = ctx.doc.createTreeWalker(host, ctx.win.NodeFilter.SHOW_ELEMENT | ctx.win.NodeFilter.SHOW_TEXT);
+  const walker = ctx.doc.createTreeWalker(host, SHOW_ELEMENT | SHOW_TEXT);
   const segs: string[] = [];
   let buf = '';
   const flush = () => {
     const t = normalize(buf);
-    if (t) segs.push(t);
+    if (t && /[\p{L}\p{N}]/u.test(t)) segs.push(t);
     buf = '';
   };
   let node = walker.nextNode();
   while (node) {
     if (node.nodeType === ELEMENT_NODE && (node as Element).tagName === 'BR') flush();
-    else if (node.nodeType === TEXT_NODE && !shouldSkipText(node as Text, ctx)) buf += (node as Text).data;
+    else if (node.nodeType === TEXT_NODE && !shouldSkipText(node as Text, ctx, host)) buf += (node as Text).data;
     node = walker.nextNode();
   }
   flush();
@@ -835,14 +840,17 @@ export function extractUnits(root: Element, opts: ExtractOptions = {}): ExtractR
     hidden: new WeakMap(),
     hasBlock: new WeakMap(),
     maxSeg: opts.maxSegmentChars ?? LIMITS.maxSegmentChars,
+    ownClasses: opts.ignoreMarks ? ['bt-trans'] : OWN_CLASSES,
   };
   const maxUnits = opts.maxUnits ?? LIMITS.maxUnitsPerPage;
+  const idStart = opts.idStart ?? 1;
 
-  const walker = doc.createTreeWalker(root, win.NodeFilter.SHOW_TEXT);
+  const walker = doc.createTreeWalker(root, SHOW_TEXT);
   const texts: Text[] = [];
   let n = walker.nextNode();
   while (n) {
-    if (!shouldSkipText(n as Text, ctx)) texts.push(n as Text);
+    const text = (n as Text).data;
+    if (!shouldSkipText(n as Text, ctx) && hasLetter(text) && !looksChinese(text)) texts.push(n as Text);
     n = walker.nextNode();
   }
 
@@ -861,7 +869,7 @@ export function extractUnits(root: Element, opts: ExtractOptions = {}): ExtractR
       break;
     }
     const fontSize = parseFloat(win.getComputedStyle(host).fontSize) || 16;
-    units.push({ id: `u${units.length + 1}`, el: host, kind: kindOf(host), segments, fontSize });
+    units.push({ id: `u${idStart + units.length}`, el: host, kind: kindOf(host), segments, fontSize });
   }
   return { units, truncated };
 }
@@ -2822,62 +2830,12 @@ test('文本改写触发 onTextChanged', async () => {
 Run: `npm test`
 Expected: FAIL，提示找不到 `../src/content/observer.ts`。
 
-- [ ] **Step 3: 给 extract.ts 加两个选项**
+- [ ] **Step 3: 确认 extract.ts 已带 `idStart` / `ignoreMarks` / `ownClasses`**
 
-在 `src/content/extract.ts` 中：
-
-```ts
-// ExtractOptions 增加两个可选字段
-export interface ExtractOptions {
-  maxUnits?: number;
-  maxSegmentChars?: number;
-  idStart?: number;
-  ignoreMarks?: boolean;
-}
-```
-
-```ts
-// Ctx 增加 ownClasses
-interface Ctx {
-  rootEl: Element;
-  doc: Document;
-  win: Window;
-  display: WeakMap<Element, string>;
-  hidden: WeakMap<Element, boolean>;
-  hasBlock: WeakMap<Element, boolean>;
-  maxSeg: number;
-  ownClasses: string[];
-}
-```
-
-```ts
-// shouldSkipText 里把 OWN_CLASSES 换成 ctx.ownClasses
-    if (ctx.ownClasses.some((c) => cur.classList.contains(c))) return true;
-```
-
-```ts
-// extractUnits 里初始化 ownClasses 与 idStart
-  const ctx: Ctx = {
-    rootEl: root,
-    doc,
-    win,
-    display: new WeakMap(),
-    hidden: new WeakMap(),
-    hasBlock: new WeakMap(),
-    maxSeg: opts.maxSegmentChars ?? LIMITS.maxSegmentChars,
-    ownClasses: opts.ignoreMarks ? ['bt-trans'] : OWN_CLASSES,
-  };
-  const maxUnits = opts.maxUnits ?? LIMITS.maxUnitsPerPage;
-  const idStart = opts.idStart ?? 1;
-```
-
-```ts
-// 生成 id 时用 idStart
-    units.push({ id: `u${idStart + units.length}`, el: host, kind: kindOf(host), segments, fontSize });
-```
+这两个选项与 `ownClasses` 已在 Task 3 的 `src/content/extract.ts` 里实现，本任务无需再改。
 
 Run: `npm test`
-Expected: 原有 extract 测试仍全部 PASS。
+Expected: 全部 PASS。
 
 - [ ] **Step 4: 写 observer 实现**
 
