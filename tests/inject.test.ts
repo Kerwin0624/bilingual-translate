@@ -75,6 +75,30 @@ test('深色底容器里的译文块用深色主题，浅色底用浅色主题',
   assert.equal(light.document.querySelector('.bt-trans')!.getAttribute('data-bt-theme'), 'light');
 });
 
+test('flex 容器的子项：译文放进子项内部，不给容器新增子项', () => {
+  const { document } = createDom('<div class="row" style="display:flex"><div class="date">Nov 30</div><div class="title">Nvidia Expands</div></div>');
+  const before = document.body.innerHTML;
+  const injector = new Injector(document);
+  const { units } = extractUnits(document.body);
+  assert.equal(units.length, 2);
+  injector.addPlaceholder(units[0]!);
+  injector.addPlaceholder(units[1]!);
+  assert.equal(document.querySelector('.date > .bt-trans') !== null, true);
+  assert.equal(document.querySelector('.title > .bt-trans') !== null, true);
+  assert.equal(document.querySelectorAll('.row > div').length, 2);
+  injector.removeAll();
+  assert.equal(document.body.innerHTML, before);
+});
+
+test('grid 容器的子项：译文放进子项内部', () => {
+  const { document } = createDom('<div class="grid" style="display:grid"><div class="cell">Cell text</div></div>');
+  const injector = new Injector(document);
+  const { units } = extractUnits(document.body);
+  injector.addPlaceholder(units[0]!);
+  assert.equal(document.querySelector('.cell > .bt-trans') !== null, true);
+  assert.equal(document.querySelectorAll('.grid > div').length, 1);
+});
+
 test('重复 addPlaceholder 不重复插入', () => {
   const { document } = createDom('<p>Hello world.</p>');
   const injector = new Injector(document);

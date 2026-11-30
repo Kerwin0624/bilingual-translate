@@ -48,7 +48,7 @@
 | 翻译引擎 | MiniMax API，每人用自己的 Key | Kerwin 指定；插件包不含 Key |
 | 翻译管线 | 方案 A：批量 JSON | 每页 3–8 次请求，契合官方「合批」建议 |
 | 模型 | 用户可选，全部为 MiniMax；默认 `MiniMax-M3.1-Flash` | Kerwin 指定 |
-| 思考强度 | 用户可选；默认 `max` | Kerwin 指定 |
+| 思考强度 | 用户可选；默认 `medium`（中） | Kerwin 指定 |
 | 默认基址 | `https://api.minimaxi.com/v1` | 官方 OpenAI 兼容端点；设置页可改 |
 | 工具栏图标 | 点击打开设置页（不做 popup） | 页面内交互全部交给悬浮窗，少一个要打磨的界面 |
 
@@ -115,7 +115,7 @@ interface Settings {
   apiKey: string;                 // 仅后台可读，不下发给 content script
   baseUrl: string;                // 默认 https://api.minimaxi.com/v1
   model: string;                  // 默认 MiniMax-M3.1-Flash
-  reasoningEffort: 'low' | 'medium' | 'high' | 'xhigh' | 'max';   // 默认 max
+  reasoningEffort: 'low' | 'medium' | 'high' | 'xhigh' | 'max';   // 默认 medium
   displayMode: 'bilingual' | 'translation-only';                  // 默认 bilingual
   alwaysTranslateHosts: string[]; // 打开即自动翻译的域名，默认空
   disabledHosts: string[];        // 不显示悬浮窗的域名，默认空
@@ -212,6 +212,8 @@ interface Unit {
 | 段落 | 虚线框、直角、无底色（如上） |
 | 标题 | 虚线框 + 加粗；H2–H6 宽度收缩到文字宽度，H1 占满一行 |
 | 列表项 | 虚线框，随列表文字缩进 |
+
+插入方式三态：`sibling`（默认，宿主后面插兄弟节点）、`child`（`li`/`td`/`th`，或父级是 flex/grid 时：包住原有子节点、译文追加在宿主内部）、`append`（宿主自身也是 flex/grid 容器且父级也是：直接追加到宿主末尾）。**父级是 flex/grid 时绝不新增兄弟节点**，否则会多出一个网格/弹性项把原布局挤坏。
 | 引用 | 虚线框 |
 | 表格单元 | 虚线框 |
 | 图注 | 虚线框 + 灰色 + 字号 0.9 倍 |

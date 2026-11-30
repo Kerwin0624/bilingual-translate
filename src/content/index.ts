@@ -9,7 +9,7 @@ type PageStatus = WidgetStatus;
 
 const DEFAULT_PUBLIC: PublicSettings = {
   model: '',
-  reasoningEffort: 'max',
+  reasoningEffort: 'medium',
   displayMode: 'bilingual',
   alwaysTranslateHosts: [],
   disabledHosts: [],

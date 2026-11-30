@@ -6,7 +6,7 @@ export const DEFAULT_SETTINGS: Settings = {
   apiKey: '',
   baseUrl: 'https://api.minimaxi.com/v1',
   model: 'MiniMax-M3.1-Flash',
-  reasoningEffort: 'max',
+  reasoningEffort: 'medium',
   displayMode: 'bilingual',
   alwaysTranslateHosts: [],
   disabledHosts: [],

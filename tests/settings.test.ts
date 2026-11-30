@@ -7,7 +7,7 @@ test('默认值：M3.1-Flash + max 思考 + 国内基址', async () => {
   installFakeChrome();
   const s = await getSettings();
   assert.equal(s.model, 'MiniMax-M3.1-Flash');
-  assert.equal(s.reasoningEffort, 'max');
+  assert.equal(s.reasoningEffort, 'medium');
   assert.equal(s.baseUrl, 'https://api.minimaxi.com/v1');
   assert.equal(s.displayMode, 'bilingual');
   assert.equal(s.concurrency, 8);
@@ -30,6 +30,6 @@ test('保存是合并，未给的字段保持默认', async () => {
   const s = await getSettings();
   assert.equal(s.model, 'MiniMax-M3');
   assert.equal(s.apiKey, 'k');
-  assert.equal(s.reasoningEffort, 'max');
+  assert.equal(s.reasoningEffort, 'medium');
   assert.equal(s.hasApiKey, true);
 });

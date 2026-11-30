@@ -6,6 +6,10 @@ interface BlockRecord {
   unit: Unit;
 }
 
+function isFlexLike(display: string): boolean {
+  return display === 'flex' || display === 'grid' || display === 'inline-flex' || display === 'inline-grid';
+}
+
 const SIZE_FACTOR: Record<Unit['kind'], number> = {
   heading: 0.9,
   paragraph: 0.95,
@@ -38,12 +42,15 @@ export class Injector {
     this.showSkeleton(block);
 
     const host = unit.el;
-    if (this.useChildMode(host)) {
+    const mode = this.insertMode(host);
+    if (mode === 'child') {
       const wrap = this.doc.createElement('span');
       wrap.className = 'bt-orig';
       wrap.setAttribute('data-bt-wrap', '1');
       while (host.firstChild) wrap.appendChild(host.firstChild);
       host.appendChild(wrap);
+      host.appendChild(block);
+    } else if (mode === 'append') {
       host.appendChild(block);
     } else {
       this.marked.set(host, host.hasAttribute('class'));
@@ -126,10 +133,18 @@ export class Injector {
     return 'light';
   }
 
-  private useChildMode(host: HTMLElement): boolean {
+  private insertMode(host: HTMLElement): 'child' | 'sibling' | 'append' {
+    const win = this.doc.defaultView;
+    const display = win?.getComputedStyle(host).display ?? '';
     const tag = host.tagName;
-    if (tag !== 'LI' && tag !== 'TD' && tag !== 'TH') return false;
-    const display = this.doc.defaultView?.getComputedStyle(host).display ?? '';
-    return display === '' || display === 'list-item' || display === 'table-cell' || display === 'block' || display === 'flow-root';
+    if (tag === 'LI' || tag === 'TD' || tag === 'TH') {
+      const flow = display === '' || display === 'list-item' || display === 'table-cell' || display === 'block' || display === 'flow-root';
+      return flow ? 'child' : 'sibling';
+    }
+    const parent = host.parentElement;
+    const parentDisplay = parent && win ? win.getComputedStyle(parent).display : '';
+    if (!isFlexLike(parentDisplay)) return 'sibling';
+    // 父级是 flex / grid：作为兄弟节点插入会多出一个 flex / grid 项，把原布局挤坏
+    return isFlexLike(display) ? 'append' : 'child';
   }
 }

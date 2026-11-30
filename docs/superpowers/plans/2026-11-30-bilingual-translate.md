@@ -64,7 +64,7 @@
 ```json @file package.json
 {
   "name": "bilingual-translate",
-  "version": "0.3.0",
+  "version": "0.4.0",
   "private": true,
   "type": "module",
   "description": "把外文网页翻译成中文，原文与译文上下对照的 Chrome 扩展",
@@ -166,7 +166,7 @@ if (watch) {
 {
   "manifest_version": 3,
   "name": "双语对照翻译",
-  "version": "0.3.0",
+  "version": "0.4.0",
   "description": "把外文网页翻译成中文，原文与译文上下对照。",
   "permissions": ["storage"],
   "host_permissions": [
@@ -430,7 +430,7 @@ export const DEFAULT_SETTINGS: Settings = {
   apiKey: '',
   baseUrl: 'https://api.minimaxi.com/v1',
   model: 'MiniMax-M3.1-Flash',
-  reasoningEffort: 'max',
+  reasoningEffort: 'medium',
   displayMode: 'bilingual',
   alwaysTranslateHosts: [],
   disabledHosts: [],
@@ -979,6 +979,30 @@ test('深色底容器里的译文块用深色主题，浅色底用浅色主题',
   assert.equal(light.document.querySelector('.bt-trans')!.getAttribute('data-bt-theme'), 'light');
 });
 
+test('flex 容器的子项：译文放进子项内部，不给容器新增子项', () => {
+  const { document } = createDom('<div class="row" style="display:flex"><div class="date">Nov 30</div><div class="title">Nvidia Expands</div></div>');
+  const before = document.body.innerHTML;
+  const injector = new Injector(document);
+  const { units } = extractUnits(document.body);
+  assert.equal(units.length, 2);
+  injector.addPlaceholder(units[0]!);
+  injector.addPlaceholder(units[1]!);
+  assert.equal(document.querySelector('.date > .bt-trans') !== null, true);
+  assert.equal(document.querySelector('.title > .bt-trans') !== null, true);
+  assert.equal(document.querySelectorAll('.row > div').length, 2);
+  injector.removeAll();
+  assert.equal(document.body.innerHTML, before);
+});
+
+test('grid 容器的子项：译文放进子项内部', () => {
+  const { document } = createDom('<div class="grid" style="display:grid"><div class="cell">Cell text</div></div>');
+  const injector = new Injector(document);
+  const { units } = extractUnits(document.body);
+  injector.addPlaceholder(units[0]!);
+  assert.equal(document.querySelector('.cell > .bt-trans') !== null, true);
+  assert.equal(document.querySelectorAll('.grid > div').length, 1);
+});
+
 test('重复 addPlaceholder 不重复插入', () => {
   const { document } = createDom('<p>Hello world.</p>');
   const injector = new Injector(document);
@@ -1024,6 +1048,10 @@ interface BlockRecord {
   unit: Unit;
 }
 
+function isFlexLike(display: string): boolean {
+  return display === 'flex' || display === 'grid' || display === 'inline-flex' || display === 'inline-grid';
+}
+
 const SIZE_FACTOR: Record<Unit['kind'], number> = {
   heading: 0.9,
   paragraph: 0.95,
@@ -1056,12 +1084,15 @@ export class Injector {
     this.showSkeleton(block);
 
     const host = unit.el;
-    if (this.useChildMode(host)) {
+    const mode = this.insertMode(host);
+    if (mode === 'child') {
       const wrap = this.doc.createElement('span');
       wrap.className = 'bt-orig';
       wrap.setAttribute('data-bt-wrap', '1');
       while (host.firstChild) wrap.appendChild(host.firstChild);
       host.appendChild(wrap);
+      host.appendChild(block);
+    } else if (mode === 'append') {
       host.appendChild(block);
     } else {
       this.marked.set(host, host.hasAttribute('class'));
@@ -1144,11 +1175,19 @@ export class Injector {
     return 'light';
   }
 
-  private useChildMode(host: HTMLElement): boolean {
+  private insertMode(host: HTMLElement): 'child' | 'sibling' | 'append' {
+    const win = this.doc.defaultView;
+    const display = win?.getComputedStyle(host).display ?? '';
     const tag = host.tagName;
-    if (tag !== 'LI' && tag !== 'TD' && tag !== 'TH') return false;
-    const display = this.doc.defaultView?.getComputedStyle(host).display ?? '';
-    return display === '' || display === 'list-item' || display === 'table-cell' || display === 'block' || display === 'flow-root';
+    if (tag === 'LI' || tag === 'TD' || tag === 'TH') {
+      const flow = display === '' || display === 'list-item' || display === 'table-cell' || display === 'block' || display === 'flow-root';
+      return flow ? 'child' : 'sibling';
+    }
+    const parent = host.parentElement;
+    const parentDisplay = parent && win ? win.getComputedStyle(parent).display : '';
+    if (!isFlexLike(parentDisplay)) return 'sibling';
+    // 父级是 flex / grid：作为兄弟节点插入会多出一个 flex / grid 项，把原布局挤坏
+    return isFlexLike(display) ? 'append' : 'child';
   }
 }
 ```
@@ -1403,7 +1442,7 @@ test('默认值：M3.1-Flash + max 思考 + 国内基址', async () => {
   installFakeChrome();
   const s = await getSettings();
   assert.equal(s.model, 'MiniMax-M3.1-Flash');
-  assert.equal(s.reasoningEffort, 'max');
+  assert.equal(s.reasoningEffort, 'medium');
   assert.equal(s.baseUrl, 'https://api.minimaxi.com/v1');
   assert.equal(s.displayMode, 'bilingual');
   assert.equal(s.concurrency, 8);
@@ -1426,7 +1465,7 @@ test('保存是合并，未给的字段保持默认', async () => {
   const s = await getSettings();
   assert.equal(s.model, 'MiniMax-M3');
   assert.equal(s.apiKey, 'k');
-  assert.equal(s.reasoningEffort, 'max');
+  assert.equal(s.reasoningEffort, 'medium');
   assert.equal(s.hasApiKey, true);
 });
 ```
@@ -3031,7 +3070,7 @@ type PageStatus = WidgetStatus;
 
 const DEFAULT_PUBLIC: PublicSettings = {
   model: '',
-  reasoningEffort: 'max',
+  reasoningEffort: 'medium',
   displayMode: 'bilingual',
   alwaysTranslateHosts: [],
   disabledHosts: [],
@@ -4194,7 +4233,7 @@ console.log(out);
 - 页面右下角有一个圆形「译」按钮：点一下翻译整页，再点一下恢复原文。
 - 悬停展开：切换「双语 / 仅译文」、勾选「总是翻译此网站」、打开设置。
 - 快捷键 `Alt+Shift+T`：翻译 / 恢复当前页。
-- 设置页可选模型与思考强度（默认 M3.1-Flash + 最高思考），并查看本月用量与估算费用。
+- 设置页可选模型与思考强度（默认 M3.1-Flash + 中等思考），并查看本月用量与估算费用。
 
 ## 注意
 
