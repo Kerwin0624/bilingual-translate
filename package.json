@@ -1,0 +1,26 @@
+{
+  "name": "bilingual-translate",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "把外文网页翻译成中文，原文与译文上下对照的 Chrome 扩展",
+  "scripts": {
+    "build": "node build.mjs",
+    "build:e2e": "node build.mjs --e2e",
+    "dev": "node build.mjs --watch",
+    "typecheck": "tsc --noEmit",
+    "test": "node --experimental-strip-types --test tests/*.test.ts",
+    "test:e2e": "npm run build:e2e && playwright test",
+    "zip": "npm run build && node scripts/zip.mjs",
+    "icons": "node scripts/make-icons.mjs"
+  },
+  "devDependencies": {
+    "@playwright/test": "^1.65.1",
+    "@types/chrome": "^0.3.9",
+    "@types/jsdom": "^30.0.0",
+    "@types/node": "^26.6.11",
+    "esbuild": "^0.28.2",
+    "jsdom": "^31.0.1",
+    "typescript": "^7.0.2"
+  }
+}
