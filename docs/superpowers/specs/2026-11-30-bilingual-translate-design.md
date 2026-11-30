@@ -13,7 +13,7 @@
 
 1. 在参考图同款页面（NVIDIA Newsroom 新闻稿）上，英文段落下方紧跟虚线框中文译文，标题、列表项也被翻译，版式与参考图一致。
 2. 原文 DOM 与样式不被破坏；关闭后页面完全恢复原样（端到端测试里对比开关前后的 `document.body.innerHTML`）。
-3. 真实 Key 下，首屏译文 5 秒内出现。
+3. 真实 Key 下，首屏第一条译文 5 秒内出现（实测不达标时先把首批再缩小，仍不达标则改流式）。
 4. 滚动加载 / 异步插入的新内容，出现后 2 秒内被翻译。
 5. 「仅译文」模式可隐藏原文，切回「双语」后原文恢复。
 6. Key 错误、余额不足、限流时页面给出明确提示，不无限重试。
@@ -85,7 +85,7 @@ bilingual-translate/
 {
   "manifest_version": 3,
   "permissions": ["storage"],
-  "host_permissions": ["https://api.minimaxi.com/*", "https://api.minimax.io/*"],
+  "host_permissions": ["https://api.minimaxi.com/*", "https://api.minimax.cn/*", "https://api.minimax.io/*"],
   "optional_host_permissions": ["https://*/*"],
   "background": { "service_worker": "background.js", "type": "module" },
   "content_scripts": [{
@@ -131,8 +131,8 @@ interface Unit {
 
 1. `TreeWalker` 遍历 `document.body` 的文本节点。
 2. 跳过：`script / style / noscript / template / code / pre / kbd / samp / var / textarea / input / select / option / svg / math / canvas / iframe`、`[contenteditable]`、`[translate="no"]`、`.notranslate`、`[aria-hidden="true"]`、插件自己的 `.bt-trans` / `.bt-wrap` 内的节点；不可见节点（`getClientRects().length === 0`）；去空白后不含任何字母（`/\p{L}/u`）的节点；CJK 字符占比 > 0.5 的节点（已是中文）。
-3. 宿主 = 向上找到的第一个「块级祖先」：`display` 属于 `block / list-item / table-cell / table-caption / flow-root / flex / grid`，且其内部没有更深的块级后代（保证一个单元只对应一个段落，不会把父容器整块翻译）。
-4. 边界情况：文本节点的最近块级祖先里还有别的块级子元素（如 `<div>导语 <p>正文</p></div>` 里的「导语」）→ 把该文本节点包进 `<span class="bt-wrap">`（CSS `all: unset`，不改变排版），以这个 span 作为宿主。
+3. 宿主 = 文本节点向上找到的第一个块级祖先：`display` 属于 `block / list-item / table-cell / table-caption / flow-root / flex / grid`。
+4. 如果这个祖先内部还有块级后代（说明它是容器而不是叶子段落，如 `<div>导语 <p>正文</p></div>` 里的「导语」），不把整个容器当单元：把该文本节点包进 `<span class="bt-wrap">`（CSS `all: unset`，不改变排版），以这个 span 作为宿主。
 5. 文本规范化：`\s+` 折叠为单个空格并 trim；多个文本节点按文档顺序用空格连接。
 6. 长度：单元文本 ≥ 2 字符才保留；> 1200 字符按句号 / 问号 / 叹号边界切成 ≤ 1000 字符的块。
 7. 每个宿主只处理一次（`WeakSet`）；每页上限 300 个单元，超出部分不翻并在 popup 提示。
@@ -168,7 +168,8 @@ html.bt-translation-only .bt-orig { display: none !important; }
 
 - 启动判断（自动）：`autoTranslate` 为真 ∧ 域名不在 `disabledHosts` ∧ `<html lang>` 不是 zh ∧ 抽样文本 CJK 占比 ≤ 0.3 ∧ 长度 ≥ 40 字符的单元 ≥ 5 个（过滤后台面板、代码仓库这类应用型页面）。任一不满足则不自动翻，用户仍可手动点开。
 - 排序：视口内单元优先（`getBoundingClientRect()` 与视口相交），其余按文档顺序。
-- 分批：首批 ≤ 6 个条目且 ≤ 800 字符；其后每批 ≤ 20 个条目且 ≤ 2000 字符。
+- 分批：首批 ≤ 3 个条目且 ≤ 300 字符（只为最快出第一条译文）；其后每批 ≤ 20 个条目且 ≤ 2000 字符。
+- `disabledHosts` 只拦自动翻译；在该域名手动点开仍然生效，只对本次会话有效。
 - 动态内容：`MutationObserver`（childList + subtree + characterData），忽略插件自己造成的变更，防抖 400ms，只扫描新增节点子树里的新单元；已翻译单元的文本被改写时，该单元重新翻译。
 - 单页应用路由：优先用 `navigation` API 监听，缺失时每 500ms 比对 `location.href`；URL 变化后清空状态、重新判断、重新扫描。
 - 每次翻译调用是一条 `chrome.runtime.sendMessage({type:'translate', items})`；若后台被回收导致失败，content script 重试一次（重试会唤醒后台）。
@@ -250,7 +251,7 @@ popup（点地址栏图标）：
 - 当前域名 + 状态（已开启 / 未开启 / 此页面不支持）
 - 当前页双语开关
 - 显示模式：双语 / 仅译文
-- 进度：已翻译 n / m，失败 k（k > 0 时可点击重试全部失败项）
+- 进度：已翻译 n / m，失败 k（k > 0 时可点击重试全部失败项）；超过 300 个单元时提示「本页内容过多，仅翻译前 300 段」
 - 「设置」入口
 
 options（设置页）：
@@ -280,7 +281,7 @@ options（设置页）：
 | MiniMax-M3（≤ 512k 输入，永久五折） | 2.10 | 8.40 | 0.42 |
 | MiniMax-M3.1-Flash | 1.00 | 4.00 | 0.10 |
 
-估算：800 词英文页面 ≈ 1900 输入 + 1400 输出 tokens ≈ M3 约 ¥0.016 / 页，M3.1-Flash 约 ¥0.011 / 页。每天 100 页约 ¥1–2。
+估算：800 词英文页面 ≈ 1900 输入 + 1400 输出 tokens ≈ M3 约 ¥0.016 / 页；M3.1-Flash 因强制思考多出约 800 输出 tokens，约 ¥0.011 / 页。每天 100 页约 ¥1–2。
 
 限流（官方）：M3 / M3.1-Flash 充值用户 200 RPM、1000 万 TPM；免费用户 20 RPM、100 万 TPM。批量方案每页 3–8 次请求，两种账户都够用。
 
@@ -296,7 +297,13 @@ options（设置页）：
 - 管线：正常数组、代码块包裹、长度不一致、非法 JSON、拆半、单条失败、429 退避、200 但 `base_resp` 非 0、思考参数 400 后回退。
 - 缓存：命中不请求、上限淘汰。
 
-端到端（Playwright + Chromium `--load-extension` + 本地 mock 服务，mock 把每条原文原样回传并计数）：
+端到端（Playwright + 本地 mock 服务，mock 把每条原文原样回传并计数）：
+
+- 启动方式：`chromium.launchPersistentContext('', { channel: 'chromium', args: ['--disable-extensions-except=dist', '--load-extension=dist'] })`。普通 `browser.newContext()` 不会加载扩展。
+- 测试页面用 `context.route()` 提供固定 HTML（Chrome 按 URL 注入 content script，不依赖真实站点）。
+- popup / options 以 `chrome-extension://<扩展 id>/popup.html` 当普通页面打开测试；扩展 id 取自 service worker 的 URL。
+- 后台用 `serviceWorker.evaluate()` 读写 `chrome.storage`、发消息。
+- 断言前先等正向信号（content script 就绪标记、storage 写入完成），避免「数量为 0」这类假通过。
 
 - 打开文章页 → 段落 / 标题 / 列表 / 表格都被翻译，原文不变。
 - popup 关闭 → 页面恢复原样；再打开 → 命中缓存，mock 服务请求数不增加。
@@ -311,7 +318,7 @@ options（设置页）：
 - `npm run zip` 产出 `bilingual-translate-<版本>.zip`（只含 `dist/`，不含源码、Key、`node_modules`）。
 - 每位同事：解压 → `chrome://extensions` → 右上角开启「开发者模式」→「加载已解压的扩展程序」→ 选文件夹 → 点图标 → 设置 → 粘贴自己的 Key。
 - 更新：重发 zip，各自重新加载。
-- Chrome 137 起品牌版 Chrome 不再支持命令行 `--load-extension`，所以同事安装走上面的手动加载；自动化测试用 Playwright 自带的 Chromium。
+- 品牌版 Chrome 自 Chrome 137 起移除了命令行 `--load-extension`（[官方公告](https://groups.google.com/a/chromium.org/g/chromium-extensions/c/1-g8EFx2BBY/m/S0ET5wPjCAAJ)），Chromium 与 Chrome for Testing 仍支持。所以同事安装走上面的手动加载，自动化测试用 Playwright 自带的 Chromium。
 
 ## 19. 风险与应对
 
