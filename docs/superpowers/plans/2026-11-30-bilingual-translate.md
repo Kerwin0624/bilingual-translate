@@ -64,7 +64,7 @@
 ```json @file package.json
 {
   "name": "bilingual-translate",
-  "version": "0.2.0",
+  "version": "0.3.0",
   "private": true,
   "type": "module",
   "description": "把外文网页翻译成中文，原文与译文上下对照的 Chrome 扩展",
@@ -166,7 +166,7 @@ if (watch) {
 {
   "manifest_version": 3,
   "name": "双语对照翻译",
-  "version": "0.2.0",
+  "version": "0.3.0",
   "description": "把外文网页翻译成中文，原文与译文上下对照。",
   "permissions": ["storage"],
   "host_permissions": [
@@ -544,7 +544,7 @@ export function createDom(html: string): { window: Window & typeof globalThis; d
 ```ts @file tests/extract.test.ts
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { extractUnits, prioritizeUnits, splitLongSegment } from '../src/content/extract.ts';
+import { extractUnits, splitLongSegment } from '../src/content/extract.ts';
 import { createDom } from './helpers.ts';
 
 test('抽取段落、标题、列表项并标注类型', () => {
@@ -618,17 +618,6 @@ test('单元 id 按文档顺序编号，fontSize 取计算字号', () => {
   const { units } = extractUnits(document.body);
   assert.deepEqual(units.map((u) => u.id), ['u1', 'u2']);
   assert.ok(units[0]!.fontSize > 0);
-});
-
-test('prioritizeUnits：视口内的排前面，其余保持文档顺序', () => {
-  const { document } = createDom('<p>One text</p><p>Two text</p><p>Three text</p>');
-  const { units } = extractUnits(document.body);
-  const rect = (top: number) => () => ({ top, bottom: top + 20 }) as DOMRect;
-  units[0]!.el.getBoundingClientRect = rect(10);
-  units[1]!.el.getBoundingClientRect = rect(900);
-  units[2]!.el.getBoundingClientRect = rect(100);
-  const sorted = prioritizeUnits(units, 800);
-  assert.deepEqual(sorted.map((u) => u.segments[0]), ['One text', 'Three text', 'Two text']);
 });
 ```
 
@@ -876,16 +865,6 @@ export function extractUnits(root: Element, opts: ExtractOptions = {}): ExtractR
     units.push({ id: `u${idStart + units.length}`, el: host, kind: kindOf(host), segments, fontSize });
   }
   return { units, truncated };
-}
-
-export function prioritizeUnits(units: Unit[], viewHeight: number): Unit[] {
-  const inView: Unit[] = [];
-  const rest: Unit[] = [];
-  for (const u of units) {
-    const rect = u.el.getBoundingClientRect();
-    (rect.top < viewHeight && rect.bottom > 0 ? inView : rest).push(u);
-  }
-  return [...inView, ...rest];
 }
 ```
 
@@ -3043,7 +3022,7 @@ export function createDomObserver(
 ```ts @file src/content/index.ts
 import type { DisplayMode, PublicSettings, TranslateItem, TranslateResponse } from '../shared/types.ts';
 import { planBatches } from './batcher.ts';
-import { extractUnits, prioritizeUnits, type Unit } from './extract.ts';
+import { extractUnits, type Unit } from './extract.ts';
 import { Injector } from './inject.ts';
 import { createDomObserver, type DomObserver } from './observer.ts';
 import { Widget, type WidgetStatus } from './widget.ts';
@@ -3061,18 +3040,26 @@ const DEFAULT_PUBLIC: PublicSettings = {
   hasApiKey: false,
 };
 
+const VISIBLE_MARGIN = '400px 0px';
+const FLUSH_DELAY_MS = 120;
+
 class PageTranslator {
   private settings: PublicSettings = DEFAULT_PUBLIC;
   private status: PageStatus = 'idle';
   private message = '';
   private injector: Injector;
   private widget: Widget | null = null;
-  private observer: DomObserver | null = null;
+  private domObserver: DomObserver | null = null;
+  private io: IntersectionObserver | null = null;
   private units = new Map<string, Unit>();
+  private byEl = new Map<Element, Unit>();
+  private order = new Map<string, number>();
+  private queued = new Set<string>();
   private doneIds = new Set<string>();
+  private pending: Unit[] = [];
+  private flushTimer: ReturnType<typeof setTimeout> | null = null;
   private nextId = 1;
   private url = location.href;
-
   private doc: Document;
 
   constructor(doc: Document) {
@@ -3114,24 +3101,32 @@ class PageTranslator {
       return;
     }
     this.units = new Map(units.map((u) => [u.id, u]));
+    this.byEl = new Map(units.map((u) => [u.el, u]));
+    this.order = new Map(units.map((u, i) => [u.id, i]));
+    this.queued.clear();
     this.doneIds.clear();
+    this.pending = [];
     this.nextId = units.length + 1;
     this.status = 'translating';
     this.message = truncated ? `本页内容过多，仅翻译前 ${units.length} 段` : '';
-    for (const unit of units) this.injector.addPlaceholder(unit);
-    this.syncWidget();
-    this.startObserver();
-    await this.translateUnits(prioritizeUnits(units, window.innerHeight));
-    if (this.status === 'translating') this.status = 'done';
+    this.startObservers();
     this.syncWidget();
   }
 
   stop(): void {
-    this.observer?.disconnect();
-    this.observer = null;
+    this.domObserver?.disconnect();
+    this.domObserver = null;
+    this.io?.disconnect();
+    this.io = null;
+    if (this.flushTimer) clearTimeout(this.flushTimer);
+    this.flushTimer = null;
     this.injector.removeAll();
     this.units.clear();
+    this.byEl.clear();
+    this.order.clear();
+    this.queued.clear();
     this.doneIds.clear();
+    this.pending = [];
     this.status = 'idle';
     this.message = '';
     this.syncWidget();
@@ -3157,6 +3152,67 @@ class PageTranslator {
     this.settings.alwaysTranslateHosts = [...set];
     this.syncWidget();
     await this.send({ type: 'set-always-translate', host, on });
+  }
+
+  private startObservers(): void {
+    if (!this.domObserver) {
+      this.domObserver = createDomObserver(
+        this.doc.body,
+        { onAdded: (nodes) => this.onNodesAdded(nodes), onTextChanged: (node) => this.onTextChanged(node) },
+        (node) => this.isOwnNode(node),
+      );
+    }
+    if (!this.io) {
+      const win = this.doc.defaultView;
+      if (win && 'IntersectionObserver' in win) {
+        this.io = new win.IntersectionObserver((entries) => this.onIntersect(entries), { rootMargin: VISIBLE_MARGIN });
+      }
+    }
+    if (this.io) {
+      for (const unit of this.units.values()) this.io.observe(unit.el);
+    } else {
+      for (const unit of this.units.values()) this.enqueue(unit);
+      this.scheduleFlush();
+    }
+  }
+
+  private onIntersect(entries: IntersectionObserverEntry[]): void {
+    if (this.status !== 'translating' && this.status !== 'done') return;
+    let added = false;
+    for (const entry of entries) {
+      if (!entry.isIntersecting) continue;
+      const unit = this.byEl.get(entry.target);
+      if (!unit) continue;
+      this.io?.unobserve(entry.target);
+      if (this.queued.has(unit.id)) continue;
+      this.enqueue(unit);
+      added = true;
+    }
+    if (added) this.scheduleFlush();
+  }
+
+  private enqueue(unit: Unit): void {
+    if (this.queued.has(unit.id)) return;
+    this.queued.add(unit.id);
+    this.pending.push(unit);
+  }
+
+  private scheduleFlush(): void {
+    if (this.flushTimer) return;
+    this.flushTimer = setTimeout(() => {
+      this.flushTimer = null;
+      void this.flush();
+    }, FLUSH_DELAY_MS);
+  }
+
+  private async flush(): Promise<void> {
+    if (!this.pending.length) return;
+    const units = this.pending.splice(0).sort((a, b) => (this.order.get(a.id) ?? 0) - (this.order.get(b.id) ?? 0));
+    for (const unit of units) this.injector.addPlaceholder(unit);
+    this.syncWidget();
+    await this.translateUnits(units);
+    if (this.status === 'translating' && this.doneIds.size === this.units.size) this.status = 'done';
+    this.syncWidget();
   }
 
   private async translateUnits(units: Unit[]): Promise<void> {
@@ -3235,18 +3291,9 @@ class PageTranslator {
     }
   }
 
-  private startObserver(): void {
-    if (this.observer) return;
-    this.observer = createDomObserver(
-      this.doc.body,
-      { onAdded: (nodes) => this.onNodesAdded(nodes), onTextChanged: (node) => this.onTextChanged(node) },
-      (node) => this.isOwnNode(node),
-    );
-  }
-
   private onNodesAdded(nodes: Node[]): void {
     if (this.status !== 'translating' && this.status !== 'done') return;
-    const fresh: Unit[] = [];
+    let added = false;
     for (const node of nodes) {
       const el = node.nodeType === 1 ? (node as Element) : node.parentElement;
       if (!el || this.isOwnNode(el)) continue;
@@ -3254,14 +3301,14 @@ class PageTranslator {
       for (const unit of units) {
         if (this.units.has(unit.id)) continue;
         this.units.set(unit.id, unit);
-        fresh.push(unit);
+        this.byEl.set(unit.el, unit);
+        this.order.set(unit.id, this.order.size);
+        this.io?.observe(unit.el);
+        added = true;
       }
       this.nextId += units.length;
     }
-    if (!fresh.length) return;
-    for (const unit of fresh) this.injector.addPlaceholder(unit);
-    this.syncWidget();
-    void this.translateUnits(prioritizeUnits(fresh, window.innerHeight));
+    if (added) this.syncWidget();
   }
 
   private onTextChanged(node: Text): void {
@@ -3273,6 +3320,8 @@ class PageTranslator {
     if (!fresh || fresh.segments.join('\n') === owner.segments.join('\n')) return;
     fresh.id = owner.id;
     this.units.set(owner.id, fresh);
+    this.byEl.set(fresh.el, fresh);
+    if (!this.queued.has(owner.id)) return;
     this.injector.setPending(owner.id);
     void this.translateUnits([fresh]);
   }
@@ -3928,30 +3977,51 @@ export { expect } from '@playwright/test';
 - [ ] **Step 4: 写用例**
 
 ```ts @file tests/e2e/extension.spec.ts
-import type { BrowserContext } from '@playwright/test';
+import type { BrowserContext, Page } from '@playwright/test';
 import { expect, test } from './fixtures.ts';
 import { ARTICLE_HTML } from './article.ts';
 
-async function openArticle(context: BrowserContext) {
+const ball = '#bt-widget-host .ball';
+const pending = '.bt-trans[data-bt-state="pending"]';
+
+async function openArticle(context: BrowserContext): Promise<Page> {
   await context.route('https://example.com/**', (route) =>
     route.fulfill({ contentType: 'text/html', body: ARTICLE_HTML }),
   );
   const page = await context.newPage();
+  await page.setViewportSize({ width: 1280, height: 600 });
   await page.goto('https://example.com/article');
   await page.waitForSelector('#bt-widget-host', { state: 'attached' });
   return page;
 }
 
-const ball = '#bt-widget-host .ball';
-const done = '.bt-trans[data-bt-state="done"]';
+async function scrollThrough(page: Page): Promise<void> {
+  for (let i = 0; i < 6; i++) {
+    await page.evaluate((y) => window.scrollTo(0, y), i * 500);
+    await page.waitForTimeout(200);
+  }
+  await expect(page.locator(pending)).toHaveCount(0);
+  await page.evaluate(() => window.scrollTo(0, 0));
+}
 
-test('点击悬浮窗翻译整页：原文保留、译文带框、代码与 translate=no 不翻', async ({ context, mock }) => {
+test('点击悬浮窗：先翻译视口内容，下半部分滚动后再翻', async ({ context, mock }) => {
   const page = await openArticle(context);
+  await page.evaluate(() => {
+    const table = document.querySelector('table')!;
+    for (let i = 0; i < 20; i++) {
+      const p = document.createElement('p');
+      p.textContent = `Filler paragraph number ${i} with enough words to occupy vertical space.`;
+      table.before(p);
+    }
+  });
   const before = await page.evaluate(() => document.body.innerHTML);
   await page.locator(ball).click();
-  await expect(page.locator(done).first()).toBeVisible();
-  await expect(page.locator('.bt-trans[data-bt-state="pending"]')).toHaveCount(0);
   await expect(page.locator('h1 + .bt-trans')).toContainText('NVIDIA 宣布扩大国家安全与出口管制合规项目');
+  await expect(page.locator(pending)).toHaveCount(0);
+  await expect(page.locator('td > .bt-trans')).toHaveCount(0);
+  await page.evaluate(() => window.scrollTo(0, document.body.scrollHeight));
+  await expect(page.locator('td > .bt-trans[data-bt-state="done"]')).toHaveCount(2);
+  await expect(page.locator(pending)).toHaveCount(0);
   await expect(page.locator('pre + .bt-trans')).toHaveCount(0);
   await expect(page.locator('p[translate="no"] + .bt-trans')).toHaveCount(0);
   const after = await page.evaluate(() => document.body.innerHTML);
@@ -3964,8 +4034,8 @@ test('再点一次恢复原文，页面与翻译前完全一致', async ({ conte
   const page = await openArticle(context);
   const before = await page.evaluate(() => document.body.innerHTML);
   await page.locator(ball).click();
-  await expect(page.locator(done).first()).toBeVisible();
-  await expect(page.locator('.bt-trans[data-bt-state="pending"]')).toHaveCount(0);
+  await expect(page.locator('h1 + .bt-trans')).toContainText('NVIDIA 宣布');
+  await expect(page.locator(pending)).toHaveCount(0);
   await page.locator(ball).click();
   await expect(page.locator('.bt-trans')).toHaveCount(0);
   expect(await page.evaluate(() => document.body.innerHTML)).toBe(before);
@@ -3974,24 +4044,26 @@ test('再点一次恢复原文，页面与翻译前完全一致', async ({ conte
 test('再次翻译命中缓存，不再请求接口', async ({ context, mock }) => {
   const page = await openArticle(context);
   await page.locator(ball).click();
-  await expect(page.locator(done).first()).toBeVisible();
-  await expect(page.locator('.bt-trans[data-bt-state="pending"]')).toHaveCount(0);
+  await expect(page.locator('h1 + .bt-trans')).toContainText('NVIDIA 宣布');
+  await expect(page.locator(pending)).toHaveCount(0);
   const first = mock.requests;
   await page.locator(ball).click();
   await expect(page.locator('.bt-trans')).toHaveCount(0);
   await page.locator(ball).click();
-  await expect(page.locator(done).first()).toBeVisible();
+  await expect(page.locator('h1 + .bt-trans')).toContainText('NVIDIA 宣布');
+  await expect(page.locator(pending)).toHaveCount(0);
   expect(mock.requests).toBe(first);
 });
 
-test('翻译状态下新增内容会被翻译', async ({ context }) => {
+test('翻译状态下滚动到新增内容会被翻译', async ({ context }) => {
   const page = await openArticle(context);
   await page.locator(ball).click();
-  await expect(page.locator('.bt-trans[data-bt-state="pending"]')).toHaveCount(0);
+  await expect(page.locator('h1 + .bt-trans')).toContainText('NVIDIA 宣布');
   await page.evaluate(() => {
     const p = document.createElement('p');
     p.textContent = 'A brand new paragraph';
     document.body.appendChild(p);
+    p.scrollIntoView();
   });
   await expect(page.locator('.bt-trans', { hasText: '一个全新的段落' })).toHaveCount(1);
 });
@@ -3999,7 +4071,7 @@ test('翻译状态下新增内容会被翻译', async ({ context }) => {
 test('切换仅译文模式后原文隐藏，切回双语后恢复', async ({ context }) => {
   const page = await openArticle(context);
   await page.locator(ball).click();
-  await expect(page.locator(done).first()).toBeVisible();
+  await expect(page.locator('h1 + .bt-trans')).toContainText('NVIDIA 宣布');
   await page.locator('#bt-widget-host .seg button[data-mode="translation-only"]').click();
   await expect(page.locator('html')).toHaveClass(/bt-translation-only/);
   await expect(page.locator('h1')).toBeHidden();
@@ -4017,8 +4089,7 @@ test('Key 无效时给出明确提示', async ({ context, mock }) => {
 test('截图：浅色与深色整页、悬浮窗展开态', async ({ context }) => {
   const page = await openArticle(context);
   await page.locator(ball).click();
-  await expect(page.locator(done).first()).toBeVisible();
-  await expect(page.locator('.bt-trans[data-bt-state="pending"]')).toHaveCount(0);
+  await scrollThrough(page);
   await page.emulateMedia({ colorScheme: 'light' });
   await page.screenshot({ path: 'shots/light.png', fullPage: true });
   await page.emulateMedia({ colorScheme: 'dark' });
@@ -4031,8 +4102,7 @@ test('截图：浅色与深色整页、悬浮窗展开态', async ({ context }) 
     document.body.style.color = 'rgb(238, 238, 238)';
   });
   await page.locator(ball).click();
-  await expect(page.locator(done).first()).toBeVisible();
-  await expect(page.locator('.bt-trans[data-bt-state="pending"]')).toHaveCount(0);
+  await scrollThrough(page);
   await page.screenshot({ path: 'shots/dark-page.png', fullPage: true });
   await page.locator(ball).hover();
   await page.waitForTimeout(400);

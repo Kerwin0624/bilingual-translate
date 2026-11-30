@@ -1,6 +1,6 @@
 {
   "name": "bilingual-translate",
-  "version": "0.2.0",
+  "version": "0.3.0",
   "private": true,
   "type": "module",
   "description": "把外文网页翻译成中文，原文与译文上下对照的 Chrome 扩展",

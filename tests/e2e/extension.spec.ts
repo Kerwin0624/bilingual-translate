@@ -1,27 +1,48 @@
-import type { BrowserContext } from '@playwright/test';
+import type { BrowserContext, Page } from '@playwright/test';
 import { expect, test } from './fixtures.ts';
 import { ARTICLE_HTML } from './article.ts';
 
-async function openArticle(context: BrowserContext) {
+const ball = '#bt-widget-host .ball';
+const pending = '.bt-trans[data-bt-state="pending"]';
+
+async function openArticle(context: BrowserContext): Promise<Page> {
   await context.route('https://example.com/**', (route) =>
     route.fulfill({ contentType: 'text/html', body: ARTICLE_HTML }),
   );
   const page = await context.newPage();
+  await page.setViewportSize({ width: 1280, height: 600 });
   await page.goto('https://example.com/article');
   await page.waitForSelector('#bt-widget-host', { state: 'attached' });
   return page;
 }
 
-const ball = '#bt-widget-host .ball';
-const done = '.bt-trans[data-bt-state="done"]';
+async function scrollThrough(page: Page): Promise<void> {
+  for (let i = 0; i < 6; i++) {
+    await page.evaluate((y) => window.scrollTo(0, y), i * 500);
+    await page.waitForTimeout(200);
+  }
+  await expect(page.locator(pending)).toHaveCount(0);
+  await page.evaluate(() => window.scrollTo(0, 0));
+}
 
-test('点击悬浮窗翻译整页：原文保留、译文带框、代码与 translate=no 不翻', async ({ context, mock }) => {
+test('点击悬浮窗：先翻译视口内容，下半部分滚动后再翻', async ({ context, mock }) => {
   const page = await openArticle(context);
+  await page.evaluate(() => {
+    const table = document.querySelector('table')!;
+    for (let i = 0; i < 20; i++) {
+      const p = document.createElement('p');
+      p.textContent = `Filler paragraph number ${i} with enough words to occupy vertical space.`;
+      table.before(p);
+    }
+  });
   const before = await page.evaluate(() => document.body.innerHTML);
   await page.locator(ball).click();
-  await expect(page.locator(done).first()).toBeVisible();
-  await expect(page.locator('.bt-trans[data-bt-state="pending"]')).toHaveCount(0);
   await expect(page.locator('h1 + .bt-trans')).toContainText('NVIDIA 宣布扩大国家安全与出口管制合规项目');
+  await expect(page.locator(pending)).toHaveCount(0);
+  await expect(page.locator('td > .bt-trans')).toHaveCount(0);
+  await page.evaluate(() => window.scrollTo(0, document.body.scrollHeight));
+  await expect(page.locator('td > .bt-trans[data-bt-state="done"]')).toHaveCount(2);
+  await expect(page.locator(pending)).toHaveCount(0);
   await expect(page.locator('pre + .bt-trans')).toHaveCount(0);
   await expect(page.locator('p[translate="no"] + .bt-trans')).toHaveCount(0);
   const after = await page.evaluate(() => document.body.innerHTML);
@@ -34,8 +55,8 @@ test('再点一次恢复原文，页面与翻译前完全一致', async ({ conte
   const page = await openArticle(context);
   const before = await page.evaluate(() => document.body.innerHTML);
   await page.locator(ball).click();
-  await expect(page.locator(done).first()).toBeVisible();
-  await expect(page.locator('.bt-trans[data-bt-state="pending"]')).toHaveCount(0);
+  await expect(page.locator('h1 + .bt-trans')).toContainText('NVIDIA 宣布');
+  await expect(page.locator(pending)).toHaveCount(0);
   await page.locator(ball).click();
   await expect(page.locator('.bt-trans')).toHaveCount(0);
   expect(await page.evaluate(() => document.body.innerHTML)).toBe(before);
@@ -44,24 +65,26 @@ test('再点一次恢复原文，页面与翻译前完全一致', async ({ conte
 test('再次翻译命中缓存，不再请求接口', async ({ context, mock }) => {
   const page = await openArticle(context);
   await page.locator(ball).click();
-  await expect(page.locator(done).first()).toBeVisible();
-  await expect(page.locator('.bt-trans[data-bt-state="pending"]')).toHaveCount(0);
+  await expect(page.locator('h1 + .bt-trans')).toContainText('NVIDIA 宣布');
+  await expect(page.locator(pending)).toHaveCount(0);
   const first = mock.requests;
   await page.locator(ball).click();
   await expect(page.locator('.bt-trans')).toHaveCount(0);
   await page.locator(ball).click();
-  await expect(page.locator(done).first()).toBeVisible();
+  await expect(page.locator('h1 + .bt-trans')).toContainText('NVIDIA 宣布');
+  await expect(page.locator(pending)).toHaveCount(0);
   expect(mock.requests).toBe(first);
 });
 
-test('翻译状态下新增内容会被翻译', async ({ context }) => {
+test('翻译状态下滚动到新增内容会被翻译', async ({ context }) => {
   const page = await openArticle(context);
   await page.locator(ball).click();
-  await expect(page.locator('.bt-trans[data-bt-state="pending"]')).toHaveCount(0);
+  await expect(page.locator('h1 + .bt-trans')).toContainText('NVIDIA 宣布');
   await page.evaluate(() => {
     const p = document.createElement('p');
     p.textContent = 'A brand new paragraph';
     document.body.appendChild(p);
+    p.scrollIntoView();
   });
   await expect(page.locator('.bt-trans', { hasText: '一个全新的段落' })).toHaveCount(1);
 });
@@ -69,7 +92,7 @@ test('翻译状态下新增内容会被翻译', async ({ context }) => {
 test('切换仅译文模式后原文隐藏，切回双语后恢复', async ({ context }) => {
   const page = await openArticle(context);
   await page.locator(ball).click();
-  await expect(page.locator(done).first()).toBeVisible();
+  await expect(page.locator('h1 + .bt-trans')).toContainText('NVIDIA 宣布');
   await page.locator('#bt-widget-host .seg button[data-mode="translation-only"]').click();
   await expect(page.locator('html')).toHaveClass(/bt-translation-only/);
   await expect(page.locator('h1')).toBeHidden();
@@ -87,8 +110,7 @@ test('Key 无效时给出明确提示', async ({ context, mock }) => {
 test('截图：浅色与深色整页、悬浮窗展开态', async ({ context }) => {
   const page = await openArticle(context);
   await page.locator(ball).click();
-  await expect(page.locator(done).first()).toBeVisible();
-  await expect(page.locator('.bt-trans[data-bt-state="pending"]')).toHaveCount(0);
+  await scrollThrough(page);
   await page.emulateMedia({ colorScheme: 'light' });
   await page.screenshot({ path: 'shots/light.png', fullPage: true });
   await page.emulateMedia({ colorScheme: 'dark' });
@@ -101,8 +123,7 @@ test('截图：浅色与深色整页、悬浮窗展开态', async ({ context }) 
     document.body.style.color = 'rgb(238, 238, 238)';
   });
   await page.locator(ball).click();
-  await expect(page.locator(done).first()).toBeVisible();
-  await expect(page.locator('.bt-trans[data-bt-state="pending"]')).toHaveCount(0);
+  await scrollThrough(page);
   await page.screenshot({ path: 'shots/dark-page.png', fullPage: true });
   await page.locator(ball).hover();
   await page.waitForTimeout(400);

@@ -1,6 +1,6 @@
 import type { DisplayMode, PublicSettings, TranslateItem, TranslateResponse } from '../shared/types.ts';
 import { planBatches } from './batcher.ts';
-import { extractUnits, prioritizeUnits, type Unit } from './extract.ts';
+import { extractUnits, type Unit } from './extract.ts';
 import { Injector } from './inject.ts';
 import { createDomObserver, type DomObserver } from './observer.ts';
 import { Widget, type WidgetStatus } from './widget.ts';
@@ -18,18 +18,26 @@ const DEFAULT_PUBLIC: PublicSettings = {
   hasApiKey: false,
 };
 
+const VISIBLE_MARGIN = '400px 0px';
+const FLUSH_DELAY_MS = 120;
+
 class PageTranslator {
   private settings: PublicSettings = DEFAULT_PUBLIC;
   private status: PageStatus = 'idle';
   private message = '';
   private injector: Injector;
   private widget: Widget | null = null;
-  private observer: DomObserver | null = null;
+  private domObserver: DomObserver | null = null;
+  private io: IntersectionObserver | null = null;
   private units = new Map<string, Unit>();
+  private byEl = new Map<Element, Unit>();
+  private order = new Map<string, number>();
+  private queued = new Set<string>();
   private doneIds = new Set<string>();
+  private pending: Unit[] = [];
+  private flushTimer: ReturnType<typeof setTimeout> | null = null;
   private nextId = 1;
   private url = location.href;
-
   private doc: Document;
 
   constructor(doc: Document) {
@@ -71,24 +79,32 @@ class PageTranslator {
       return;
     }
     this.units = new Map(units.map((u) => [u.id, u]));
+    this.byEl = new Map(units.map((u) => [u.el, u]));
+    this.order = new Map(units.map((u, i) => [u.id, i]));
+    this.queued.clear();
     this.doneIds.clear();
+    this.pending = [];
     this.nextId = units.length + 1;
     this.status = 'translating';
     this.message = truncated ? `本页内容过多，仅翻译前 ${units.length} 段` : '';
-    for (const unit of units) this.injector.addPlaceholder(unit);
-    this.syncWidget();
-    this.startObserver();
-    await this.translateUnits(prioritizeUnits(units, window.innerHeight));
-    if (this.status === 'translating') this.status = 'done';
+    this.startObservers();
     this.syncWidget();
   }
 
   stop(): void {
-    this.observer?.disconnect();
-    this.observer = null;
+    this.domObserver?.disconnect();
+    this.domObserver = null;
+    this.io?.disconnect();
+    this.io = null;
+    if (this.flushTimer) clearTimeout(this.flushTimer);
+    this.flushTimer = null;
     this.injector.removeAll();
     this.units.clear();
+    this.byEl.clear();
+    this.order.clear();
+    this.queued.clear();
     this.doneIds.clear();
+    this.pending = [];
     this.status = 'idle';
     this.message = '';
     this.syncWidget();
@@ -114,6 +130,67 @@ class PageTranslator {
     this.settings.alwaysTranslateHosts = [...set];
     this.syncWidget();
     await this.send({ type: 'set-always-translate', host, on });
+  }
+
+  private startObservers(): void {
+    if (!this.domObserver) {
+      this.domObserver = createDomObserver(
+        this.doc.body,
+        { onAdded: (nodes) => this.onNodesAdded(nodes), onTextChanged: (node) => this.onTextChanged(node) },
+        (node) => this.isOwnNode(node),
+      );
+    }
+    if (!this.io) {
+      const win = this.doc.defaultView;
+      if (win && 'IntersectionObserver' in win) {
+        this.io = new win.IntersectionObserver((entries) => this.onIntersect(entries), { rootMargin: VISIBLE_MARGIN });
+      }
+    }
+    if (this.io) {
+      for (const unit of this.units.values()) this.io.observe(unit.el);
+    } else {
+      for (const unit of this.units.values()) this.enqueue(unit);
+      this.scheduleFlush();
+    }
+  }
+
+  private onIntersect(entries: IntersectionObserverEntry[]): void {
+    if (this.status !== 'translating' && this.status !== 'done') return;
+    let added = false;
+    for (const entry of entries) {
+      if (!entry.isIntersecting) continue;
+      const unit = this.byEl.get(entry.target);
+      if (!unit) continue;
+      this.io?.unobserve(entry.target);
+      if (this.queued.has(unit.id)) continue;
+      this.enqueue(unit);
+      added = true;
+    }
+    if (added) this.scheduleFlush();
+  }
+
+  private enqueue(unit: Unit): void {
+    if (this.queued.has(unit.id)) return;
+    this.queued.add(unit.id);
+    this.pending.push(unit);
+  }
+
+  private scheduleFlush(): void {
+    if (this.flushTimer) return;
+    this.flushTimer = setTimeout(() => {
+      this.flushTimer = null;
+      void this.flush();
+    }, FLUSH_DELAY_MS);
+  }
+
+  private async flush(): Promise<void> {
+    if (!this.pending.length) return;
+    const units = this.pending.splice(0).sort((a, b) => (this.order.get(a.id) ?? 0) - (this.order.get(b.id) ?? 0));
+    for (const unit of units) this.injector.addPlaceholder(unit);
+    this.syncWidget();
+    await this.translateUnits(units);
+    if (this.status === 'translating' && this.doneIds.size === this.units.size) this.status = 'done';
+    this.syncWidget();
   }
 
   private async translateUnits(units: Unit[]): Promise<void> {
@@ -192,18 +269,9 @@ class PageTranslator {
     }
   }
 
-  private startObserver(): void {
-    if (this.observer) return;
-    this.observer = createDomObserver(
-      this.doc.body,
-      { onAdded: (nodes) => this.onNodesAdded(nodes), onTextChanged: (node) => this.onTextChanged(node) },
-      (node) => this.isOwnNode(node),
-    );
-  }
-
   private onNodesAdded(nodes: Node[]): void {
     if (this.status !== 'translating' && this.status !== 'done') return;
-    const fresh: Unit[] = [];
+    let added = false;
     for (const node of nodes) {
       const el = node.nodeType === 1 ? (node as Element) : node.parentElement;
       if (!el || this.isOwnNode(el)) continue;
@@ -211,14 +279,14 @@ class PageTranslator {
       for (const unit of units) {
         if (this.units.has(unit.id)) continue;
         this.units.set(unit.id, unit);
-        fresh.push(unit);
+        this.byEl.set(unit.el, unit);
+        this.order.set(unit.id, this.order.size);
+        this.io?.observe(unit.el);
+        added = true;
       }
       this.nextId += units.length;
     }
-    if (!fresh.length) return;
-    for (const unit of fresh) this.injector.addPlaceholder(unit);
-    this.syncWidget();
-    void this.translateUnits(prioritizeUnits(fresh, window.innerHeight));
+    if (added) this.syncWidget();
   }
 
   private onTextChanged(node: Text): void {
@@ -230,6 +298,8 @@ class PageTranslator {
     if (!fresh || fresh.segments.join('\n') === owner.segments.join('\n')) return;
     fresh.id = owner.id;
     this.units.set(owner.id, fresh);
+    this.byEl.set(fresh.el, fresh);
+    if (!this.queued.has(owner.id)) return;
     this.injector.setPending(owner.id);
     void this.translateUnits([fresh]);
   }

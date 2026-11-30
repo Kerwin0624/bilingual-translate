@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { extractUnits, prioritizeUnits, splitLongSegment } from '../src/content/extract.ts';
+import { extractUnits, splitLongSegment } from '../src/content/extract.ts';
 import { createDom } from './helpers.ts';
 
 test('抽取段落、标题、列表项并标注类型', () => {
@@ -74,15 +74,4 @@ test('单元 id 按文档顺序编号，fontSize 取计算字号', () => {
   const { units } = extractUnits(document.body);
   assert.deepEqual(units.map((u) => u.id), ['u1', 'u2']);
   assert.ok(units[0]!.fontSize > 0);
-});
-
-test('prioritizeUnits：视口内的排前面，其余保持文档顺序', () => {
-  const { document } = createDom('<p>One text</p><p>Two text</p><p>Three text</p>');
-  const { units } = extractUnits(document.body);
-  const rect = (top: number) => () => ({ top, bottom: top + 20 }) as DOMRect;
-  units[0]!.el.getBoundingClientRect = rect(10);
-  units[1]!.el.getBoundingClientRect = rect(900);
-  units[2]!.el.getBoundingClientRect = rect(100);
-  const sorted = prioritizeUnits(units, 800);
-  assert.deepEqual(sorted.map((u) => u.segments[0]), ['One text', 'Three text', 'Two text']);
 });

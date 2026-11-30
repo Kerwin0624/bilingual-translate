@@ -235,13 +235,3 @@ export function extractUnits(root: Element, opts: ExtractOptions = {}): ExtractR
   }
   return { units, truncated };
 }
-
-export function prioritizeUnits(units: Unit[], viewHeight: number): Unit[] {
-  const inView: Unit[] = [];
-  const rest: Unit[] = [];
-  for (const u of units) {
-    const rect = u.el.getBoundingClientRect();
-    (rect.top < viewHeight && rect.bottom > 0 ? inView : rest).push(u);
-  }
-  return [...inView, ...rest];
-}
