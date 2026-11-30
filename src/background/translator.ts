@@ -1,0 +1,295 @@
+import { LIMITS, SYSTEM_PROMPT, TARGET_LANG } from '../shared/constants.ts';
+import { sha256Hex } from '../shared/hash.ts';
+import type {
+  FailedItem,
+  ReasoningEffort,
+  Settings,
+  TranslateErrorCode,
+  TranslateItem,
+  TranslateResponse,
+  TranslateResult,
+} from '../shared/types.ts';
+import { planBatches } from '../content/batcher.ts';
+import { TranslationCache } from './cache.ts';
+import { TaskQueue } from './queue.ts';
+import { recordUsage as defaultRecordUsage } from './usage.ts';
+
+export class FatalError extends Error {
+  code: TranslateErrorCode;
+
+  constructor(code: TranslateErrorCode, message: string) {
+    super(message);
+    this.code = code;
+  }
+}
+
+export class RetryableError extends Error {
+  code: TranslateErrorCode;
+
+  constructor(code: TranslateErrorCode, message: string) {
+    super(message);
+    this.code = code;
+  }
+}
+
+export class SplitError extends Error {
+  code: TranslateErrorCode;
+
+  constructor(code: TranslateErrorCode, message: string) {
+    super(message);
+    this.code = code;
+  }
+}
+
+export interface TranslatorDeps {
+  fetch: typeof fetch;
+  getSettings: () => Promise<Settings>;
+  cache: TranslationCache;
+  queue: TaskQueue;
+  sleep: (ms: number) => Promise<void>;
+  now?: () => number;
+  recordUsage?: (promptTokens: number, completionTokens: number) => Promise<void>;
+}
+
+const unsupportedThinking = new Set<string>();
+
+export function resetTranslatorState(): void {
+  unsupportedThinking.clear();
+}
+
+export function thinkingParams(model: string, effort: ReasoningEffort): Record<string, unknown> {
+  if (unsupportedThinking.has(model)) return {};
+  if (/m3\.1/i.test(model)) return { reasoning_effort: effort === 'off' ? 'low' : effort };
+  if (/(^|[-_])m3$/i.test(model)) return { thinking: { type: effort === 'off' ? 'disabled' : 'adaptive' } };
+  return {};
+}
+
+export function buildRequestBody(texts: string[], settings: Settings, thinking: Record<string, unknown>): Record<string, unknown> {
+  return {
+    model: settings.model,
+    messages: [
+      { role: 'system', content: SYSTEM_PROMPT },
+      { role: 'user', content: JSON.stringify(texts) },
+    ],
+    stream: false,
+    max_completion_tokens: 32768,
+    ...thinking,
+  };
+}
+
+export function parseTranslations(content: unknown): string[] | null {
+  if (typeof content !== 'string') return null;
+  let text = content.trim().replace(/^```(?:json)?\s*/i, '').replace(/\s*```$/, '');
+  const start = text.indexOf('[');
+  const end = text.lastIndexOf(']');
+  if (start < 0 || end <= start) return null;
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(text.slice(start, end + 1));
+  } catch {
+    return null;
+  }
+  if (!Array.isArray(parsed)) return null;
+  const out: string[] = [];
+  for (const item of parsed) {
+    if (typeof item === 'string') out.push(item);
+    else if (item && typeof item === 'object' && typeof (item as { text?: unknown }).text === 'string') {
+      out.push((item as { text: string }).text);
+    } else return null;
+  }
+  return out;
+}
+
+export function mapBaseResp(code: number, msg: string | undefined, hadThinking: boolean): Error {
+  const detail = msg || `错误码 ${code}`;
+  switch (code) {
+    case 1002:
+    case 2045:
+    case 2062:
+      return new RetryableError('rate-limit', '请求过于频繁，请稍后重试');
+    case 1004:
+    case 2049:
+      return new FatalError('auth', 'API Key 无效');
+    case 1008:
+    case 2053:
+    case 2067:
+      return new FatalError('balance', '账户余额不足');
+    case 2022:
+    case 2061:
+    case 2068:
+    case 2069:
+      return new FatalError('model', '模型不可用，请在设置里更换模型');
+    case 1026:
+    case 1027:
+      return new SplitError('sensitive', '内容无法翻译');
+    case 2013:
+      return hadThinking ? new SplitError('format', detail) : new FatalError('unknown', `参数错误：${detail}`);
+    case 1000:
+    case 1001:
+    case 1024:
+    case 1033:
+    case 2064:
+    case 2066:
+      return new RetryableError('network', '服务暂时不可用，请稍后重试');
+    default:
+      return new RetryableError('network', detail);
+  }
+}
+
+async function postJson(url: string, init: RequestInit, deps: TranslatorDeps): Promise<Response> {
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), LIMITS.requestTimeoutMs);
+  try {
+    return await deps.fetch(url, { ...init, signal: controller.signal });
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+interface ChatResponse {
+  base_resp?: { status_code?: number; status_msg?: string };
+  choices?: Array<{ message?: { content?: unknown } }>;
+  usage?: { prompt_tokens?: number; completion_tokens?: number };
+}
+
+async function callModel(texts: string[], settings: Settings, deps: TranslatorDeps, allowThinking = true, record = true): Promise<string[]> {
+  const thinking = allowThinking ? thinkingParams(settings.model, settings.reasoningEffort) : {};
+  const hadThinking = Object.keys(thinking).length > 0;
+  const res = await postJson(
+    `${settings.baseUrl.replace(/\/+$/, '')}/chat/completions`,
+    {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${settings.apiKey}` },
+      body: JSON.stringify(buildRequestBody(texts, settings, thinking)),
+    },
+    deps,
+  );
+  if (res.status === 401 || res.status === 403) throw new FatalError('auth', 'API Key 无效');
+  if (res.status === 429) throw new RetryableError('rate-limit', '请求过于频繁，请稍后重试');
+  if (!res.ok) throw new RetryableError('network', `服务暂时不可用（HTTP ${res.status}）`);
+
+  const json = (await res.json()) as ChatResponse;
+  const code = json.base_resp?.status_code ?? 0;
+  if (code !== 0) {
+    if (code === 2013 && hadThinking) {
+      unsupportedThinking.add(settings.model);
+      return callModel(texts, settings, deps, false, record);
+    }
+    throw mapBaseResp(code, json.base_resp?.status_msg, hadThinking);
+  }
+  const parsed = parseTranslations(json.choices?.[0]?.message?.content);
+  if (!parsed || parsed.length !== texts.length) throw new SplitError('format', '模型返回格式不正确');
+  if (record) {
+    const record_ = deps.recordUsage ?? defaultRecordUsage;
+    await record_(json.usage?.prompt_tokens ?? 0, json.usage?.completion_tokens ?? 0);
+  }
+  return parsed;
+}
+
+async function attemptWithRetries(items: TranslateItem[], settings: Settings, deps: TranslatorDeps): Promise<TranslateResult[]> {
+  let attempt = 0;
+  for (;;) {
+    try {
+      const texts = await callModel(items.map((i) => i.text), settings, deps);
+      return items.map((item, i) => ({ id: item.id, text: texts[i]! }));
+    } catch (e) {
+      if (e instanceof FatalError) throw e;
+      if (e instanceof SplitError) {
+        if (e.code === 'format' && attempt < 1) {
+          attempt++;
+          continue;
+        }
+        throw e;
+      }
+      if (e instanceof RetryableError && attempt < LIMITS.maxRetries) {
+        await deps.sleep(LIMITS.backoffMs[attempt]!);
+        attempt++;
+        continue;
+      }
+      throw e;
+    }
+  }
+}
+
+async function translateBatch(items: TranslateItem[], settings: Settings, deps: TranslatorDeps): Promise<TranslateResult[]> {
+  try {
+    return await attemptWithRetries(items, settings, deps);
+  } catch (e) {
+    if (e instanceof SplitError && items.length > 1) {
+      const mid = Math.ceil(items.length / 2);
+      const left = await translateBatch(items.slice(0, mid), settings, deps);
+      const right = await translateBatch(items.slice(mid), settings, deps);
+      return [...left, ...right];
+    }
+    throw e;
+  }
+}
+
+interface Miss {
+  item: TranslateItem;
+  hash: string;
+  text: string;
+}
+
+export async function translateItems(items: TranslateItem[], deps: TranslatorDeps): Promise<TranslateResponse> {
+  const settings = await deps.getSettings();
+  if (!settings.apiKey.trim()) return { ok: false, error: { code: 'no-key', message: '未设置 API Key' } };
+  if (!items.length) return { ok: true, results: [], failed: [] };
+
+  const hashes = await Promise.all(
+    items.map((it) => sha256Hex(`${settings.model}\u0000${settings.reasoningEffort}\u0000${TARGET_LANG}\u0000${it.text}`)),
+  );
+  const cached = await deps.cache.getMany(hashes);
+  const results: TranslateResult[] = [];
+  const misses: Miss[] = [];
+  items.forEach((item, i) => {
+    const hit = cached.get(hashes[i]!);
+    if (hit !== undefined) results.push({ id: item.id, text: hit });
+    else misses.push({ item, hash: hashes[i]!, text: item.text });
+  });
+  if (!misses.length) return { ok: true, results, failed: [] };
+
+  const batches = planBatches(misses);
+  const failed: FailedItem[] = [];
+  const fresh = new Map<string, string>();
+  const fatals: Array<{ code: TranslateErrorCode; message: string }> = [];
+
+  const jobs = batches.map((batch) =>
+    deps.queue.run(async () => {
+      if (fatals.length) return;
+      try {
+        const out = await translateBatch(batch.map((m) => m.item), settings, deps);
+        out.forEach((r, i) => {
+          results.push(r);
+          fresh.set(batch[i]!.hash, r.text);
+        });
+      } catch (e) {
+        if (e instanceof FatalError) {
+          fatals.push({ code: e.code, message: e.message });
+          return;
+        }
+        const code: TranslateErrorCode =
+          e instanceof RetryableError || e instanceof SplitError ? e.code : 'unknown';
+        const message = e instanceof Error ? e.message : '翻译失败';
+        for (const m of batch) failed.push({ id: m.item.id, error: { code, message } });
+      }
+    }),
+  );
+  await Promise.all(jobs);
+  if (fatals.length) return { ok: false, error: fatals[0]! };
+  if (fresh.size) await deps.cache.setMany(fresh);
+  return { ok: true, results, failed };
+}
+
+export async function testConnection(deps: TranslatorDeps): Promise<{ ok: boolean; message: string; latencyMs: number }> {
+  const settings = await deps.getSettings();
+  const now = deps.now ?? Date.now;
+  const t0 = now();
+  if (!settings.apiKey.trim()) return { ok: false, message: '未设置 API Key', latencyMs: 0 };
+  try {
+    await callModel(['Hello'], settings, deps, true, false);
+    return { ok: true, message: `连接成功（${settings.model}）`, latencyMs: now() - t0 };
+  } catch (e) {
+    return { ok: false, message: e instanceof Error ? e.message : '连接失败', latencyMs: now() - t0 };
+  }
+}
