@@ -1,1 +1,73 @@
-/* 译文块样式在 Task 4 写入 */
+.bt-wrap { all: unset; }
+
+.bt-trans {
+  all: unset;
+  --bt-border: #cfd4da;
+  --bt-bg: rgba(0, 0, 0, .015);
+  --bt-fg: #1f2329;
+  --bt-muted: #8a9099;
+  --bt-danger: #c0392b;
+  --bt-font: -apple-system, BlinkMacSystemFont, "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei",
+    "Noto Sans CJK SC", "Source Han Sans SC", sans-serif;
+  display: block;
+  box-sizing: border-box;
+  margin: 8px 0 12px;
+  padding: 10px 14px;
+  border: 1px dashed var(--bt-border);
+  border-radius: 6px;
+  background: var(--bt-bg);
+  color: var(--bt-fg);
+  font-family: var(--bt-font);
+  font-size: var(--bt-size, 15px);
+  font-weight: 400;
+  line-height: 1.75;
+  letter-spacing: .01em;
+  text-align: left;
+  white-space: pre-line;
+  overflow-wrap: anywhere;
+  line-break: strict;
+  transition: opacity .18s ease, border-color .18s ease;
+}
+
+@media (prefers-color-scheme: dark) {
+  .bt-trans {
+    --bt-border: #3b4046;
+    --bt-bg: rgba(255, 255, 255, .03);
+    --bt-fg: #e3e5e8;
+    --bt-muted: #7d8590;
+    --bt-danger: #ff8a80;
+  }
+}
+
+.bt-trans[data-bt-kind="heading"] { font-weight: 700; }
+.bt-trans[data-bt-kind="list-item"] { border: 0 0 0 3px solid var(--bt-border); border-radius: 0; padding-left: 10px; }
+.bt-trans[data-bt-kind="quote"] { border-left: 3px solid var(--bt-border); font-style: normal; }
+.bt-trans[data-bt-kind="cell"] { border: 0; border-top: 1px dashed var(--bt-border); border-radius: 0; margin: 4px 0 0; padding: 6px 0 0; }
+.bt-trans[data-bt-kind="caption"] { color: var(--bt-muted); }
+
+.bt-trans[data-bt-state="pending"] { border-style: dotted; }
+.bt-trans[data-bt-state="error"] { color: var(--bt-danger); border-color: var(--bt-danger); cursor: pointer; }
+
+.bt-skel { display: block; }
+.bt-skel i {
+  display: block;
+  height: 14px;
+  margin: 6px 0;
+  border-radius: 7px;
+  background: linear-gradient(90deg, rgba(127, 137, 148, .16) 25%, rgba(127, 137, 148, .32) 37%, rgba(127, 137, 148, .16) 63%);
+  background-size: 400% 100%;
+  animation: bt-shimmer 1.4s ease infinite;
+}
+.bt-skel i:last-child { width: 62%; }
+
+@keyframes bt-shimmer {
+  0% { background-position: 100% 50%; }
+  100% { background-position: 0 50%; }
+}
+
+html.bt-translation-only .bt-orig { display: none !important; }
+
+@media (prefers-reduced-motion: reduce) {
+  .bt-trans { transition: none; }
+  .bt-skel i { animation: none; }
+}
