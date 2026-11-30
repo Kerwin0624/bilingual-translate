@@ -64,7 +64,7 @@
 ```json @file package.json
 {
   "name": "bilingual-translate",
-  "version": "0.4.0",
+  "version": "0.5.0",
   "private": true,
   "type": "module",
   "description": "把外文网页翻译成中文，原文与译文上下对照的 Chrome 扩展",
@@ -166,7 +166,7 @@ if (watch) {
 {
   "manifest_version": 3,
   "name": "双语对照翻译",
-  "version": "0.4.0",
+  "version": "0.5.0",
   "description": "把外文网页翻译成中文，原文与译文上下对照。",
   "permissions": ["storage"],
   "host_permissions": [
@@ -544,7 +544,7 @@ export function createDom(html: string): { window: Window & typeof globalThis; d
 ```ts @file tests/extract.test.ts
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { extractUnits, splitLongSegment } from '../src/content/extract.ts';
+import { extractUnits, nearestBlockAncestor, splitLongSegment } from '../src/content/extract.ts';
 import { createDom } from './helpers.ts';
 
 test('抽取段落、标题、列表项并标注类型', () => {
@@ -611,6 +611,21 @@ test('每页上限', () => {
   const { units, truncated } = extractUnits(document.body, { maxUnits: 3 });
   assert.equal(units.length, 3);
   assert.equal(truncated, true);
+});
+
+test('ignoreMarks 再扫描：复用已有 bt-wrap，不再嵌套新的', () => {
+  const { document } = createDom('<div>Intro text<p>Body text</p></div>');
+  extractUnits(document.body);
+  assert.equal(document.querySelectorAll('.bt-wrap').length, 1);
+  const again = extractUnits(document.body, { ignoreMarks: true });
+  assert.equal(document.querySelectorAll('.bt-wrap').length, 1);
+  assert.deepEqual(again.units.map((u) => u.segments[0]).sort(), ['Body text', 'Intro text']);
+});
+
+test('nearestBlockAncestor：向上找到最近的块级祖先', () => {
+  const { document } = createDom('<div class="box"><span class="inner">Some text</span></div>');
+  const span = document.querySelector('.inner')!;
+  assert.equal(nearestBlockAncestor(span).className, 'box');
 });
 
 test('单元 id 按文档顺序编号，fontSize 取计算字号', () => {
@@ -747,6 +762,7 @@ function shouldSkipText(node: Text, ctx: Ctx, host: Element | null = null): bool
 function findHost(node: Text, ctx: Ctx): HTMLElement | null {
   let el = node.parentElement;
   while (el && el !== ctx.rootEl.parentElement) {
+    if (el.classList.contains('bt-wrap')) return el as HTMLElement;
     if (isBlockLike(el, ctx)) {
       if (hasBlockDescendant(el, ctx)) {
         const wrap = ctx.doc.createElement('span');
@@ -819,6 +835,19 @@ function kindOf(el: HTMLElement): UnitKind {
     return el.parentElement?.tagName === 'LI' ? 'list-item' : 'paragraph';
   }
   return 'other';
+}
+
+export function nearestBlockAncestor(el: Element): Element {
+  const doc = el.ownerDocument;
+  const win = doc.defaultView;
+  let cur: Element | null = el;
+  while (cur && cur !== doc.body) {
+    const computed = win ? win.getComputedStyle(cur).display : '';
+    const display = computed ? computed : BLOCK_TAGS.has(cur.tagName) ? 'block' : 'inline';
+    if (BLOCK_DISPLAYS.has(display)) return cur;
+    cur = cur.parentElement;
+  }
+  return doc.body ?? el;
 }
 
 export function extractUnits(root: Element, opts: ExtractOptions = {}): ExtractResult {
@@ -992,6 +1021,27 @@ test('flex 容器的子项：译文放进子项内部，不给容器新增子项
   assert.equal(document.querySelectorAll('.row > div').length, 2);
   injector.removeAll();
   assert.equal(document.body.innerHTML, before);
+});
+
+test('宿主自身是 flex 容器、父级也是 flex：追加到宿主末尾，不包原始子节点', () => {
+  const { document } = createDom('<div class="outer" style="display:flex"><div class="inner" style="display:flex">Some text here</div></div>');
+  const injector = new Injector(document);
+  const { units } = extractUnits(document.body);
+  injector.addPlaceholder(units[0]!);
+  assert.equal(document.querySelector('.inner > .bt-trans') !== null, true);
+  assert.equal(document.querySelector('.inner > span.bt-orig') === null, true);
+  injector.removeAll();
+  assert.equal(document.querySelectorAll('.bt-trans').length, 0);
+});
+
+test('display:flex 的 li：仍然用 child 模式，不在 ul 里插兄弟节点', () => {
+  const { document } = createDom('<ul><li style="display:flex">Nav item</li></ul>');
+  const injector = new Injector(document);
+  const { units } = extractUnits(document.body);
+  injector.addPlaceholder(units[0]!);
+  assert.equal(document.querySelector('li > .bt-trans') !== null, true);
+  assert.equal(document.querySelectorAll('ul > li').length, 1);
+  assert.equal(document.querySelectorAll('ul > .bt-trans').length, 0);
 });
 
 test('grid 容器的子项：译文放进子项内部', () => {
@@ -1179,10 +1229,8 @@ export class Injector {
     const win = this.doc.defaultView;
     const display = win?.getComputedStyle(host).display ?? '';
     const tag = host.tagName;
-    if (tag === 'LI' || tag === 'TD' || tag === 'TH') {
-      const flow = display === '' || display === 'list-item' || display === 'table-cell' || display === 'block' || display === 'flow-root';
-      return flow ? 'child' : 'sibling';
-    }
+    // li / td / th 一律放进宿主内部：在 ul / ol / table 里插兄弟节点会多出非法子节点
+    if (tag === 'LI' || tag === 'TD' || tag === 'TH') return 'child';
     const parent = host.parentElement;
     const parentDisplay = parent && win ? win.getComputedStyle(parent).display : '';
     if (!isFlexLike(parentDisplay)) return 'sibling';
@@ -3061,7 +3109,7 @@ export function createDomObserver(
 ```ts @file src/content/index.ts
 import type { DisplayMode, PublicSettings, TranslateItem, TranslateResponse } from '../shared/types.ts';
 import { planBatches } from './batcher.ts';
-import { extractUnits, type Unit } from './extract.ts';
+import { extractUnits, nearestBlockAncestor, type Unit } from './extract.ts';
 import { Injector } from './inject.ts';
 import { createDomObserver, type DomObserver } from './observer.ts';
 import { Widget, type WidgetStatus } from './widget.ts';
@@ -3332,13 +3380,27 @@ class PageTranslator {
 
   private onNodesAdded(nodes: Node[]): void {
     if (this.status !== 'translating' && this.status !== 'done') return;
+    const refreshed = new Set<string>();
+    const scanned = new Set<Element>();
     let added = false;
     for (const node of nodes) {
       const el = node.nodeType === 1 ? (node as Element) : node.parentElement;
       if (!el || this.isOwnNode(el)) continue;
-      const { units } = extractUnits(el, { idStart: this.nextId });
+      const owner = this.findOwner(el);
+      if (owner) {
+        if (!refreshed.has(owner.id)) {
+          refreshed.add(owner.id);
+          this.refreshUnit(owner);
+        }
+        continue;
+      }
+      const block = nearestBlockAncestor(el);
+      const scanRoot = block === this.doc.body ? el : block;
+      if (scanned.has(scanRoot)) continue;
+      scanned.add(scanRoot);
+      const { units } = extractUnits(scanRoot, { idStart: this.nextId });
       for (const unit of units) {
-        if (this.units.has(unit.id)) continue;
+        if (this.byEl.has(unit.el)) continue;
         this.units.set(unit.id, unit);
         this.byEl.set(unit.el, unit);
         this.order.set(unit.id, this.order.size);
@@ -3350,19 +3412,33 @@ class PageTranslator {
     if (added) this.syncWidget();
   }
 
-  private onTextChanged(node: Text): void {
-    if (this.status !== 'translating' && this.status !== 'done') return;
-    const owner = [...this.units.values()].find((u) => u.el.contains(node));
-    if (!owner) return;
+  private findOwner(el: Element | null): Unit | undefined {
+    if (!el) return undefined;
+    for (const unit of this.units.values()) {
+      if (unit.el === el || unit.el.contains(el)) return unit;
+    }
+    return undefined;
+  }
+
+  private refreshUnit(owner: Unit): void {
     const { units } = extractUnits(owner.el, { idStart: 1, ignoreMarks: true });
     const fresh = units[0];
     if (!fresh || fresh.segments.join('\n') === owner.segments.join('\n')) return;
     fresh.id = owner.id;
     this.units.set(owner.id, fresh);
-    this.byEl.set(fresh.el, fresh);
+    if (fresh.el !== owner.el) {
+      this.byEl.delete(owner.el);
+      this.byEl.set(fresh.el, fresh);
+    }
     if (!this.queued.has(owner.id)) return;
     this.injector.setPending(owner.id);
     void this.translateUnits([fresh]);
+  }
+
+  private onTextChanged(node: Text): void {
+    if (this.status !== 'translating' && this.status !== 'done') return;
+    const owner = this.findOwner(node.parentElement);
+    if (owner) this.refreshUnit(owner);
   }
 
   private onClick(e: Event): void {
@@ -3379,7 +3455,7 @@ class PageTranslator {
   private isOwnNode(node: Node): boolean {
     const el = node.nodeType === 1 ? (node as Element) : node.parentElement;
     if (!el) return false;
-    return Boolean(el.closest('.bt-trans, .bt-wrap, .bt-orig, #bt-widget-host'));
+    return Boolean(el.closest('.bt-trans, #bt-widget-host'));
   }
 
   private watchNavigation(): void {
@@ -4105,6 +4181,17 @@ test('翻译状态下滚动到新增内容会被翻译', async ({ context }) => 
     p.scrollIntoView();
   });
   await expect(page.locator('.bt-trans', { hasText: '一个全新的段落' })).toHaveCount(1);
+});
+
+test('已翻译的段落文本被改写后会重翻', async ({ context }) => {
+  const page = await openArticle(context);
+  await page.locator(ball).click();
+  await expect(page.locator('h1 + .bt-trans')).toContainText('NVIDIA 宣布');
+  await expect(page.locator(pending)).toHaveCount(0);
+  await page.evaluate(() => {
+    document.querySelector('h1')!.firstChild!.nodeValue = 'Updated headline text';
+  });
+  await expect(page.locator('h1 + .bt-trans')).toContainText('这是一段测试用的中文译文。');
 });
 
 test('切换仅译文模式后原文隐藏，切回双语后恢复', async ({ context }) => {

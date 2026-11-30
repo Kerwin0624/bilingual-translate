@@ -137,10 +137,8 @@ export class Injector {
     const win = this.doc.defaultView;
     const display = win?.getComputedStyle(host).display ?? '';
     const tag = host.tagName;
-    if (tag === 'LI' || tag === 'TD' || tag === 'TH') {
-      const flow = display === '' || display === 'list-item' || display === 'table-cell' || display === 'block' || display === 'flow-root';
-      return flow ? 'child' : 'sibling';
-    }
+    // li / td / th 一律放进宿主内部：在 ul / ol / table 里插兄弟节点会多出非法子节点
+    if (tag === 'LI' || tag === 'TD' || tag === 'TH') return 'child';
     const parent = host.parentElement;
     const parentDisplay = parent && win ? win.getComputedStyle(parent).display : '';
     if (!isFlexLike(parentDisplay)) return 'sibling';

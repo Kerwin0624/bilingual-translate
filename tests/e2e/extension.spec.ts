@@ -89,6 +89,17 @@ test('翻译状态下滚动到新增内容会被翻译', async ({ context }) => 
   await expect(page.locator('.bt-trans', { hasText: '一个全新的段落' })).toHaveCount(1);
 });
 
+test('已翻译的段落文本被改写后会重翻', async ({ context }) => {
+  const page = await openArticle(context);
+  await page.locator(ball).click();
+  await expect(page.locator('h1 + .bt-trans')).toContainText('NVIDIA 宣布');
+  await expect(page.locator(pending)).toHaveCount(0);
+  await page.evaluate(() => {
+    document.querySelector('h1')!.firstChild!.nodeValue = 'Updated headline text';
+  });
+  await expect(page.locator('h1 + .bt-trans')).toContainText('这是一段测试用的中文译文。');
+});
+
 test('切换仅译文模式后原文隐藏，切回双语后恢复', async ({ context }) => {
   const page = await openArticle(context);
   await page.locator(ball).click();

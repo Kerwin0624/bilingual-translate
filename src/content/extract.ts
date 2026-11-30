@@ -116,6 +116,7 @@ function shouldSkipText(node: Text, ctx: Ctx, host: Element | null = null): bool
 function findHost(node: Text, ctx: Ctx): HTMLElement | null {
   let el = node.parentElement;
   while (el && el !== ctx.rootEl.parentElement) {
+    if (el.classList.contains('bt-wrap')) return el as HTMLElement;
     if (isBlockLike(el, ctx)) {
       if (hasBlockDescendant(el, ctx)) {
         const wrap = ctx.doc.createElement('span');
@@ -188,6 +189,19 @@ function kindOf(el: HTMLElement): UnitKind {
     return el.parentElement?.tagName === 'LI' ? 'list-item' : 'paragraph';
   }
   return 'other';
+}
+
+export function nearestBlockAncestor(el: Element): Element {
+  const doc = el.ownerDocument;
+  const win = doc.defaultView;
+  let cur: Element | null = el;
+  while (cur && cur !== doc.body) {
+    const computed = win ? win.getComputedStyle(cur).display : '';
+    const display = computed ? computed : BLOCK_TAGS.has(cur.tagName) ? 'block' : 'inline';
+    if (BLOCK_DISPLAYS.has(display)) return cur;
+    cur = cur.parentElement;
+  }
+  return doc.body ?? el;
 }
 
 export function extractUnits(root: Element, opts: ExtractOptions = {}): ExtractResult {

@@ -1,6 +1,6 @@
 import type { DisplayMode, PublicSettings, TranslateItem, TranslateResponse } from '../shared/types.ts';
 import { planBatches } from './batcher.ts';
-import { extractUnits, type Unit } from './extract.ts';
+import { extractUnits, nearestBlockAncestor, type Unit } from './extract.ts';
 import { Injector } from './inject.ts';
 import { createDomObserver, type DomObserver } from './observer.ts';
 import { Widget, type WidgetStatus } from './widget.ts';
@@ -271,13 +271,27 @@ class PageTranslator {
 
   private onNodesAdded(nodes: Node[]): void {
     if (this.status !== 'translating' && this.status !== 'done') return;
+    const refreshed = new Set<string>();
+    const scanned = new Set<Element>();
     let added = false;
     for (const node of nodes) {
       const el = node.nodeType === 1 ? (node as Element) : node.parentElement;
       if (!el || this.isOwnNode(el)) continue;
-      const { units } = extractUnits(el, { idStart: this.nextId });
+      const owner = this.findOwner(el);
+      if (owner) {
+        if (!refreshed.has(owner.id)) {
+          refreshed.add(owner.id);
+          this.refreshUnit(owner);
+        }
+        continue;
+      }
+      const block = nearestBlockAncestor(el);
+      const scanRoot = block === this.doc.body ? el : block;
+      if (scanned.has(scanRoot)) continue;
+      scanned.add(scanRoot);
+      const { units } = extractUnits(scanRoot, { idStart: this.nextId });
       for (const unit of units) {
-        if (this.units.has(unit.id)) continue;
+        if (this.byEl.has(unit.el)) continue;
         this.units.set(unit.id, unit);
         this.byEl.set(unit.el, unit);
         this.order.set(unit.id, this.order.size);
@@ -289,19 +303,33 @@ class PageTranslator {
     if (added) this.syncWidget();
   }
 
-  private onTextChanged(node: Text): void {
-    if (this.status !== 'translating' && this.status !== 'done') return;
-    const owner = [...this.units.values()].find((u) => u.el.contains(node));
-    if (!owner) return;
+  private findOwner(el: Element | null): Unit | undefined {
+    if (!el) return undefined;
+    for (const unit of this.units.values()) {
+      if (unit.el === el || unit.el.contains(el)) return unit;
+    }
+    return undefined;
+  }
+
+  private refreshUnit(owner: Unit): void {
     const { units } = extractUnits(owner.el, { idStart: 1, ignoreMarks: true });
     const fresh = units[0];
     if (!fresh || fresh.segments.join('\n') === owner.segments.join('\n')) return;
     fresh.id = owner.id;
     this.units.set(owner.id, fresh);
-    this.byEl.set(fresh.el, fresh);
+    if (fresh.el !== owner.el) {
+      this.byEl.delete(owner.el);
+      this.byEl.set(fresh.el, fresh);
+    }
     if (!this.queued.has(owner.id)) return;
     this.injector.setPending(owner.id);
     void this.translateUnits([fresh]);
+  }
+
+  private onTextChanged(node: Text): void {
+    if (this.status !== 'translating' && this.status !== 'done') return;
+    const owner = this.findOwner(node.parentElement);
+    if (owner) this.refreshUnit(owner);
   }
 
   private onClick(e: Event): void {
@@ -318,7 +346,7 @@ class PageTranslator {
   private isOwnNode(node: Node): boolean {
     const el = node.nodeType === 1 ? (node as Element) : node.parentElement;
     if (!el) return false;
-    return Boolean(el.closest('.bt-trans, .bt-wrap, .bt-orig, #bt-widget-host'));
+    return Boolean(el.closest('.bt-trans, #bt-widget-host'));
   }
 
   private watchNavigation(): void {

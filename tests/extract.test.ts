@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { extractUnits, splitLongSegment } from '../src/content/extract.ts';
+import { extractUnits, nearestBlockAncestor, splitLongSegment } from '../src/content/extract.ts';
 import { createDom } from './helpers.ts';
 
 test('抽取段落、标题、列表项并标注类型', () => {
@@ -67,6 +67,21 @@ test('每页上限', () => {
   const { units, truncated } = extractUnits(document.body, { maxUnits: 3 });
   assert.equal(units.length, 3);
   assert.equal(truncated, true);
+});
+
+test('ignoreMarks 再扫描：复用已有 bt-wrap，不再嵌套新的', () => {
+  const { document } = createDom('<div>Intro text<p>Body text</p></div>');
+  extractUnits(document.body);
+  assert.equal(document.querySelectorAll('.bt-wrap').length, 1);
+  const again = extractUnits(document.body, { ignoreMarks: true });
+  assert.equal(document.querySelectorAll('.bt-wrap').length, 1);
+  assert.deepEqual(again.units.map((u) => u.segments[0]).sort(), ['Body text', 'Intro text']);
+});
+
+test('nearestBlockAncestor：向上找到最近的块级祖先', () => {
+  const { document } = createDom('<div class="box"><span class="inner">Some text</span></div>');
+  const span = document.querySelector('.inner')!;
+  assert.equal(nearestBlockAncestor(span).className, 'box');
 });
 
 test('单元 id 按文档顺序编号，fontSize 取计算字号', () => {

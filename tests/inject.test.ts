@@ -90,6 +90,27 @@ test('flex 容器的子项：译文放进子项内部，不给容器新增子项
   assert.equal(document.body.innerHTML, before);
 });
 
+test('宿主自身是 flex 容器、父级也是 flex：追加到宿主末尾，不包原始子节点', () => {
+  const { document } = createDom('<div class="outer" style="display:flex"><div class="inner" style="display:flex">Some text here</div></div>');
+  const injector = new Injector(document);
+  const { units } = extractUnits(document.body);
+  injector.addPlaceholder(units[0]!);
+  assert.equal(document.querySelector('.inner > .bt-trans') !== null, true);
+  assert.equal(document.querySelector('.inner > span.bt-orig') === null, true);
+  injector.removeAll();
+  assert.equal(document.querySelectorAll('.bt-trans').length, 0);
+});
+
+test('display:flex 的 li：仍然用 child 模式，不在 ul 里插兄弟节点', () => {
+  const { document } = createDom('<ul><li style="display:flex">Nav item</li></ul>');
+  const injector = new Injector(document);
+  const { units } = extractUnits(document.body);
+  injector.addPlaceholder(units[0]!);
+  assert.equal(document.querySelector('li > .bt-trans') !== null, true);
+  assert.equal(document.querySelectorAll('ul > li').length, 1);
+  assert.equal(document.querySelectorAll('ul > .bt-trans').length, 0);
+});
+
 test('grid 容器的子项：译文放进子项内部', () => {
   const { document } = createDom('<div class="grid" style="display:grid"><div class="cell">Cell text</div></div>');
   const injector = new Injector(document);
