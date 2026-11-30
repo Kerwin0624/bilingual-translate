@@ -61,6 +61,20 @@ test('错误状态与重试回到占位', () => {
   assert.equal(document.querySelector('.bt-trans')!.getAttribute('data-bt-state'), 'pending');
 });
 
+test('深色底容器里的译文块用深色主题，浅色底用浅色主题', () => {
+  const dark = createDom('<div style="background-color: rgb(17, 17, 17)"><p>Hello world.</p></div>');
+  const darkInjector = new Injector(dark.document);
+  const darkUnits = extractUnits(dark.document.body).units;
+  darkInjector.addPlaceholder(darkUnits[0]!);
+  assert.equal(dark.document.querySelector('.bt-trans')!.getAttribute('data-bt-theme'), 'dark');
+
+  const light = createDom('<div style="background-color: rgb(255, 255, 255)"><p>Hello world.</p></div>');
+  const lightInjector = new Injector(light.document);
+  const lightUnits = extractUnits(light.document.body).units;
+  lightInjector.addPlaceholder(lightUnits[0]!);
+  assert.equal(light.document.querySelector('.bt-trans')!.getAttribute('data-bt-theme'), 'light');
+});
+
 test('重复 addPlaceholder 不重复插入', () => {
   const { document } = createDom('<p>Hello world.</p>');
   const injector = new Injector(document);

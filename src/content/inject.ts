@@ -32,6 +32,7 @@ export class Injector {
     block.lang = 'zh-CN';
     block.dataset.btFor = unit.id;
     block.dataset.btKind = unit.kind;
+    block.dataset.btTheme = this.themeFor(unit.el);
     block.style.setProperty('--bt-size', `${unit.fontSize * SIZE_FACTOR[unit.kind]}px`);
     this.showSkeleton(block);
 
@@ -103,6 +104,25 @@ export class Injector {
     skel.appendChild(this.doc.createElement('i'));
     skel.appendChild(this.doc.createElement('i'));
     block.appendChild(skel);
+  }
+
+  private themeFor(host: HTMLElement): 'light' | 'dark' {
+    const win = this.doc.defaultView;
+    if (!win) return 'light';
+    let el: HTMLElement | null = host;
+    while (el) {
+      const match = win.getComputedStyle(el).backgroundColor.match(/rgba?\(([^)]+)\)/);
+      if (match) {
+        const parts = match[1]!.split(',').map((s) => parseFloat(s));
+        const alpha = parts.length > 3 ? parts[3]! : 1;
+        if (alpha > 0.5) {
+          const luminance = (0.2126 * parts[0]! + 0.7152 * parts[1]! + 0.0722 * parts[2]!) / 255;
+          return luminance < 0.4 ? 'dark' : 'light';
+        }
+      }
+      el = el.parentElement;
+    }
+    return 'light';
   }
 
   private useChildMode(host: HTMLElement): boolean {

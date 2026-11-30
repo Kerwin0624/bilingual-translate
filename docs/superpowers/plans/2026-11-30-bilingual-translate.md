@@ -982,6 +982,20 @@ test('错误状态与重试回到占位', () => {
   assert.equal(document.querySelector('.bt-trans')!.getAttribute('data-bt-state'), 'pending');
 });
 
+test('深色底容器里的译文块用深色主题，浅色底用浅色主题', () => {
+  const dark = createDom('<div style="background-color: rgb(17, 17, 17)"><p>Hello world.</p></div>');
+  const darkInjector = new Injector(dark.document);
+  const darkUnits = extractUnits(dark.document.body).units;
+  darkInjector.addPlaceholder(darkUnits[0]!);
+  assert.equal(dark.document.querySelector('.bt-trans')!.getAttribute('data-bt-theme'), 'dark');
+
+  const light = createDom('<div style="background-color: rgb(255, 255, 255)"><p>Hello world.</p></div>');
+  const lightInjector = new Injector(light.document);
+  const lightUnits = extractUnits(light.document.body).units;
+  lightInjector.addPlaceholder(lightUnits[0]!);
+  assert.equal(light.document.querySelector('.bt-trans')!.getAttribute('data-bt-theme'), 'light');
+});
+
 test('重复 addPlaceholder 不重复插入', () => {
   const { document } = createDom('<p>Hello world.</p>');
   const injector = new Injector(document);
@@ -1053,6 +1067,7 @@ export class Injector {
     block.lang = 'zh-CN';
     block.dataset.btFor = unit.id;
     block.dataset.btKind = unit.kind;
+    block.dataset.btTheme = this.themeFor(unit.el);
     block.style.setProperty('--bt-size', `${unit.fontSize * SIZE_FACTOR[unit.kind]}px`);
     this.showSkeleton(block);
 
@@ -1126,6 +1141,25 @@ export class Injector {
     block.appendChild(skel);
   }
 
+  private themeFor(host: HTMLElement): 'light' | 'dark' {
+    const win = this.doc.defaultView;
+    if (!win) return 'light';
+    let el: HTMLElement | null = host;
+    while (el) {
+      const match = win.getComputedStyle(el).backgroundColor.match(/rgba?\(([^)]+)\)/);
+      if (match) {
+        const parts = match[1]!.split(',').map((s) => parseFloat(s));
+        const alpha = parts.length > 3 ? parts[3]! : 1;
+        if (alpha > 0.5) {
+          const luminance = (0.2126 * parts[0]! + 0.7152 * parts[1]! + 0.0722 * parts[2]!) / 255;
+          return luminance < 0.4 ? 'dark' : 'light';
+        }
+      }
+      el = el.parentElement;
+    }
+    return 'light';
+  }
+
   private useChildMode(host: HTMLElement): boolean {
     const tag = host.tagName;
     if (tag !== 'LI' && tag !== 'TD' && tag !== 'TH') return false;
@@ -1143,7 +1177,7 @@ export class Injector {
 .bt-trans {
   all: unset;
   --bt-border: #cfd4da;
-  --bt-bg: rgba(0, 0, 0, .015);
+  --bt-bg: #fbfcfd;
   --bt-fg: #1f2329;
   --bt-muted: #8a9099;
   --bt-danger: #c0392b;
@@ -1169,17 +1203,15 @@ export class Injector {
   transition: opacity .18s ease, border-color .18s ease;
 }
 
-@media (prefers-color-scheme: dark) {
-  .bt-trans {
-    --bt-border: #3b4046;
-    --bt-bg: rgba(255, 255, 255, .03);
-    --bt-fg: #e3e5e8;
-    --bt-muted: #7d8590;
-    --bt-danger: #ff8a80;
-  }
+.bt-trans[data-bt-theme="dark"] {
+  --bt-border: #3b4046;
+  --bt-bg: #1f2328;
+  --bt-fg: #e3e5e8;
+  --bt-muted: #7d8590;
+  --bt-danger: #ff8a80;
 }
 
-.bt-trans[data-bt-kind="heading"] { font-weight: 700; }
+.bt-trans[data-bt-kind="heading"] { font-weight: 700; line-height: 1.45; padding: 8px 14px; }
 .bt-trans[data-bt-kind="list-item"] { border: 0 0 0 3px solid var(--bt-border); border-radius: 0; padding-left: 10px; }
 .bt-trans[data-bt-kind="quote"] { border-left: 3px solid var(--bt-border); font-style: normal; }
 .bt-trans[data-bt-kind="cell"] { border: 0; border-top: 1px dashed var(--bt-border); border-radius: 0; margin: 4px 0 0; padding: 6px 0 0; }
@@ -3868,6 +3900,16 @@ test('截图：浅色与深色整页、悬浮窗展开态', async ({ context }) 
   await page.emulateMedia({ colorScheme: 'dark' });
   await page.screenshot({ path: 'shots/dark.png', fullPage: true });
   await page.emulateMedia({ colorScheme: 'light' });
+  await page.locator(ball).click();
+  await expect(page.locator('.bt-trans')).toHaveCount(0);
+  await page.evaluate(() => {
+    document.body.style.background = 'rgb(17, 17, 17)';
+    document.body.style.color = 'rgb(238, 238, 238)';
+  });
+  await page.locator(ball).click();
+  await expect(page.locator(done).first()).toBeVisible();
+  await expect(page.locator('.bt-trans[data-bt-state="pending"]')).toHaveCount(0);
+  await page.screenshot({ path: 'shots/dark-page.png', fullPage: true });
   await page.locator(ball).hover();
   await page.waitForTimeout(400);
   const size = page.viewportSize() ?? { width: 1280, height: 720 };

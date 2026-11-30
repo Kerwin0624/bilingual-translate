@@ -94,6 +94,16 @@ test('截图：浅色与深色整页、悬浮窗展开态', async ({ context }) 
   await page.emulateMedia({ colorScheme: 'dark' });
   await page.screenshot({ path: 'shots/dark.png', fullPage: true });
   await page.emulateMedia({ colorScheme: 'light' });
+  await page.locator(ball).click();
+  await expect(page.locator('.bt-trans')).toHaveCount(0);
+  await page.evaluate(() => {
+    document.body.style.background = 'rgb(17, 17, 17)';
+    document.body.style.color = 'rgb(238, 238, 238)';
+  });
+  await page.locator(ball).click();
+  await expect(page.locator(done).first()).toBeVisible();
+  await expect(page.locator('.bt-trans[data-bt-state="pending"]')).toHaveCount(0);
+  await page.screenshot({ path: 'shots/dark-page.png', fullPage: true });
   await page.locator(ball).hover();
   await page.waitForTimeout(400);
   const size = page.viewportSize() ?? { width: 1280, height: 720 };

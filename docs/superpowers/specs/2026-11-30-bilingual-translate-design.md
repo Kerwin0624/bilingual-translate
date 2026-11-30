@@ -175,14 +175,14 @@ interface Unit {
   transition: opacity .18s ease, border-color .18s ease;
 }
 :root {
-  --bt-border: #cfd4da;  --bt-bg: rgba(0, 0, 0, .015);  --bt-fg: #1f2329;  --bt-accent: #3b6fd4;
+  --bt-border: #cfd4da;  --bt-bg: #fbfcfd;  --bt-fg: #1f2329;  --bt-accent: #3b6fd4;
   --bt-font: -apple-system, BlinkMacSystemFont, "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei",
              "Noto Sans CJK SC", "Source Han Sans SC", sans-serif;
 }
-@media (prefers-color-scheme: dark) {
-  :root { --bt-border: #3b4046;  --bt-bg: rgba(255, 255, 255, .03);  --bt-fg: #e3e5e8;  --bt-accent: #7aa2f7; }
-}
+.bt-trans[data-bt-theme="dark"] { --bt-border: #3b4046;  --bt-bg: #1f2328;  --bt-fg: #e3e5e8;  --bt-accent: #7aa2f7; }
 ```
+
+主题：注入时沿祖先找到第一个不透明底色，按亮度选浅色 / 深色卡片——深色底页面用深色卡片，浅色底页面用浅色卡片，不跟随操作系统设置。
 
 字号：注入时读取原文的 `getComputedStyle(el).fontSize`，写进 `--bt-size`（段落取 0.95 倍，标题取 1 倍），译文与原文视觉上同级，不会忽大忽小。
 
@@ -190,7 +190,7 @@ interface Unit {
 
 | 类型 | 样式 |
 | :- | :- |
-| 段落 | 虚线框（如上） |
+| 段落 | 虚线框（如上）；底色不透明，页面是深色或浅色都可读 |
 | 标题 | 虚线框 + 加粗 + 字号与原标题一致 |
 | 列表项 | 去掉虚线框，改左侧 3px 实线竖条（`border-left: 3px solid var(--bt-border)`），与参考图一致 |
 | 引用 | 虚线框 + 左侧 3px 竖条 + 字号 0.92 倍 |
