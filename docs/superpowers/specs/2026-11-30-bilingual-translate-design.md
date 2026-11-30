@@ -155,34 +155,52 @@ interface Unit {
 ```css
 .bt-trans {
   all: unset;
+  --bt-border: #c9ced4;
+  --bt-fg: #1f2329;
+  --bt-muted: #6b7280;
+  --bt-danger: #c0392b;
+  --bt-font: -apple-system, BlinkMacSystemFont, "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei",
+    "Noto Sans CJK SC", "Source Han Sans SC", sans-serif;
   display: block;
   box-sizing: border-box;
-  margin: 8px 0 12px;
-  padding: 10px 14px;
+  max-width: 100%;
+  margin: 6px 0 12px;
+  padding: 6px 10px;
   border: 1px dashed var(--bt-border);
-  border-radius: 6px;
-  background: var(--bt-bg);
+  border-radius: 0;
+  background: transparent;
   color: var(--bt-fg);
   font-family: var(--bt-font);
   font-size: var(--bt-size, 15px);
   font-weight: 400;
-  line-height: 1.75;
-  letter-spacing: .01em;
+  line-height: 1.6;
   text-align: left;
-  white-space: pre-line;          /* 保留 <br> 造成的换行 */
+  white-space: pre-line;
   overflow-wrap: anywhere;
   line-break: strict;
   transition: opacity .18s ease, border-color .18s ease;
 }
-:root {
-  --bt-border: #cfd4da;  --bt-bg: #fbfcfd;  --bt-fg: #1f2329;  --bt-accent: #3b6fd4;
-  --bt-font: -apple-system, BlinkMacSystemFont, "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei",
-             "Noto Sans CJK SC", "Source Han Sans SC", sans-serif;
+
+.bt-trans[data-bt-theme="dark"] {
+  --bt-border: #4a5058;
+  --bt-fg: #e3e5e8;
+  --bt-muted: #9aa3ad;
+  --bt-danger: #ff8a80;
 }
-.bt-trans[data-bt-theme="dark"] { --bt-border: #3b4046;  --bt-bg: #1f2328;  --bt-fg: #e3e5e8;  --bt-accent: #7aa2f7; }
+
+.bt-trans[data-bt-kind="heading"] { font-weight: 700; }
+.bt-trans[data-bt-kind="heading"]:not([data-bt-level="H1"]) { width: fit-content; }
+.bt-trans[data-bt-kind="caption"] { color: var(--bt-muted); }
+
+.bt-trans[data-bt-state="pending"] { border-style: dotted; }
+.bt-trans[data-bt-state="error"] { color: var(--bt-danger); border-color: var(--bt-danger); cursor: pointer; }
+
+.bt-skel { display: block; }
+.bt-skel i {
+  display: block;
 ```
 
-主题：注入时沿祖先找到第一个不透明底色，按亮度选浅色 / 深色卡片——深色底页面用深色卡片，浅色底页面用浅色卡片，不跟随操作系统设置。
+主题：底色始终透明；注入时沿祖先找到第一个不透明底色，按亮度选深色 / 浅色的文字与边框色——深色底页面用浅色字，浅色底页面用深色字，不跟随操作系统设置。
 
 字号：注入时读取原文的 `getComputedStyle(el).fontSize`，写进 `--bt-size`（段落取 0.95 倍，标题取 1 倍），译文与原文视觉上同级，不会忽大忽小。
 
@@ -190,11 +208,11 @@ interface Unit {
 
 | 类型 | 样式 |
 | :- | :- |
-| 段落 | 虚线框（如上）；底色不透明，页面是深色或浅色都可读 |
-| 标题 | 虚线框 + 加粗 + 字号与原标题一致 |
-| 列表项 | 去掉虚线框，改左侧 3px 实线竖条（`border-left: 3px solid var(--bt-border)`），与参考图一致 |
-| 引用 | 虚线框 + 左侧 3px 竖条 + 字号 0.92 倍 |
-| 表格单元 | 不画框，顶部一条虚线分隔 |
+| 段落 | 虚线框、直角、无底色（如上） |
+| 标题 | 虚线框 + 加粗；H2–H6 宽度收缩到文字宽度，H1 占满一行 |
+| 列表项 | 虚线框，随列表文字缩进 |
+| 引用 | 虚线框 |
+| 表格单元 | 虚线框 |
 | 图注 | 虚线框 + 灰色 + 字号 0.9 倍 |
 
 状态：

@@ -7,7 +7,7 @@ interface BlockRecord {
 }
 
 const SIZE_FACTOR: Record<Unit['kind'], number> = {
-  heading: 1,
+  heading: 0.9,
   paragraph: 0.95,
   'list-item': 0.95,
   quote: 0.92,
@@ -32,6 +32,7 @@ export class Injector {
     block.lang = 'zh-CN';
     block.dataset.btFor = unit.id;
     block.dataset.btKind = unit.kind;
+    block.dataset.btLevel = unit.el.tagName;
     block.dataset.btTheme = this.themeFor(unit.el);
     block.style.setProperty('--bt-size', `${unit.fontSize * SIZE_FACTOR[unit.kind]}px`);
     this.showSkeleton(block);

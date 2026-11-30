@@ -1042,7 +1042,7 @@ interface BlockRecord {
 }
 
 const SIZE_FACTOR: Record<Unit['kind'], number> = {
-  heading: 1,
+  heading: 0.9,
   paragraph: 0.95,
   'list-item': 0.95,
   quote: 0.92,
@@ -1067,6 +1067,7 @@ export class Injector {
     block.lang = 'zh-CN';
     block.dataset.btFor = unit.id;
     block.dataset.btKind = unit.kind;
+    block.dataset.btLevel = unit.el.tagName;
     block.dataset.btTheme = this.themeFor(unit.el);
     block.style.setProperty('--bt-size', `${unit.fontSize * SIZE_FACTOR[unit.kind]}px`);
     this.showSkeleton(block);
@@ -1176,26 +1177,25 @@ export class Injector {
 
 .bt-trans {
   all: unset;
-  --bt-border: #cfd4da;
-  --bt-bg: #fbfcfd;
+  --bt-border: #c9ced4;
   --bt-fg: #1f2329;
-  --bt-muted: #8a9099;
+  --bt-muted: #6b7280;
   --bt-danger: #c0392b;
   --bt-font: -apple-system, BlinkMacSystemFont, "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei",
     "Noto Sans CJK SC", "Source Han Sans SC", sans-serif;
   display: block;
   box-sizing: border-box;
-  margin: 8px 0 12px;
-  padding: 10px 14px;
+  max-width: 100%;
+  margin: 6px 0 12px;
+  padding: 6px 10px;
   border: 1px dashed var(--bt-border);
-  border-radius: 6px;
-  background: var(--bt-bg);
+  border-radius: 0;
+  background: transparent;
   color: var(--bt-fg);
   font-family: var(--bt-font);
   font-size: var(--bt-size, 15px);
   font-weight: 400;
-  line-height: 1.75;
-  letter-spacing: .01em;
+  line-height: 1.6;
   text-align: left;
   white-space: pre-line;
   overflow-wrap: anywhere;
@@ -1204,17 +1204,14 @@ export class Injector {
 }
 
 .bt-trans[data-bt-theme="dark"] {
-  --bt-border: #3b4046;
-  --bt-bg: #1f2328;
+  --bt-border: #4a5058;
   --bt-fg: #e3e5e8;
-  --bt-muted: #7d8590;
+  --bt-muted: #9aa3ad;
   --bt-danger: #ff8a80;
 }
 
-.bt-trans[data-bt-kind="heading"] { font-weight: 700; line-height: 1.45; padding: 8px 14px; }
-.bt-trans[data-bt-kind="list-item"] { border: 0 0 0 3px solid var(--bt-border); border-radius: 0; padding-left: 10px; }
-.bt-trans[data-bt-kind="quote"] { border-left: 3px solid var(--bt-border); font-style: normal; }
-.bt-trans[data-bt-kind="cell"] { border: 0; border-top: 1px dashed var(--bt-border); border-radius: 0; margin: 4px 0 0; padding: 6px 0 0; }
+.bt-trans[data-bt-kind="heading"] { font-weight: 700; }
+.bt-trans[data-bt-kind="heading"]:not([data-bt-level="H1"]) { width: fit-content; }
 .bt-trans[data-bt-kind="caption"] { color: var(--bt-muted); }
 
 .bt-trans[data-bt-state="pending"] { border-style: dotted; }
@@ -1223,9 +1220,9 @@ export class Injector {
 .bt-skel { display: block; }
 .bt-skel i {
   display: block;
-  height: 14px;
-  margin: 6px 0;
-  border-radius: 7px;
+  height: 13px;
+  margin: 5px 0;
+  border-radius: 6px;
   background: linear-gradient(90deg, rgba(127, 137, 148, .16) 25%, rgba(127, 137, 148, .32) 37%, rgba(127, 137, 148, .16) 63%);
   background-size: 400% 100%;
   animation: bt-shimmer 1.4s ease infinite;
