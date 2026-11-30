@@ -1022,7 +1022,7 @@ Expected: FAIL，提示找不到 `../src/content/inject.ts`。
 import type { DisplayMode } from '../shared/types.ts';
 import type { Unit } from './extract.ts';
 
-interface Record {
+interface BlockRecord {
   block: HTMLDivElement;
   unit: Unit;
 }
@@ -1038,10 +1038,13 @@ const SIZE_FACTOR: Record<Unit['kind'], number> = {
 };
 
 export class Injector {
-  private records = new Map<string, Record>();
+  private records = new Map<string, BlockRecord>();
   private marked = new Map<HTMLElement, boolean>();
+  private doc: Document;
 
-  constructor(private doc: Document) {}
+  constructor(doc: Document) {
+    this.doc = doc;
+  }
 
   addPlaceholder(unit: Unit): void {
     if (this.records.has(unit.id)) return;
@@ -1631,11 +1634,15 @@ interface Entry {
 const PREFIX = 'c:';
 
 export class TranslationCache {
-  constructor(
-    private storage: StorageLike,
-    private maxEntries: number = LIMITS.cacheMaxEntries,
-    private now: () => number = Date.now,
-  ) {}
+  private storage: StorageLike;
+  private maxEntries: number;
+  private now: () => number;
+
+  constructor(storage: StorageLike, maxEntries: number = LIMITS.cacheMaxEntries, now: () => number = Date.now) {
+    this.storage = storage;
+    this.maxEntries = maxEntries;
+    this.now = now;
+  }
 
   static key(hash: string): string {
     return `${PREFIX}${hash}`;
@@ -1963,8 +1970,11 @@ Expected: FAIL，提示找不到 `../src/background/queue.ts` / `translator.ts`�
 export class TaskQueue {
   private active = 0;
   private waiting: Array<() => void> = [];
+  private concurrency: number;
 
-  constructor(private concurrency: number) {}
+  constructor(concurrency: number) {
+    this.concurrency = concurrency;
+  }
 
   async run<T>(task: () => Promise<T>): Promise<T> {
     if (this.active >= this.concurrency) {
@@ -2002,20 +2012,29 @@ import { TaskQueue } from './queue.ts';
 import { recordUsage as defaultRecordUsage } from './usage.ts';
 
 export class FatalError extends Error {
-  constructor(public code: TranslateErrorCode, message: string) {
+  code: TranslateErrorCode;
+
+  constructor(code: TranslateErrorCode, message: string) {
     super(message);
+    this.code = code;
   }
 }
 
 export class RetryableError extends Error {
-  constructor(public code: TranslateErrorCode, message: string) {
+  code: TranslateErrorCode;
+
+  constructor(code: TranslateErrorCode, message: string) {
     super(message);
+    this.code = code;
   }
 }
 
 export class SplitError extends Error {
-  constructor(public code: TranslateErrorCode, message: string) {
+  code: TranslateErrorCode;
+
+  constructor(code: TranslateErrorCode, message: string) {
     super(message);
+    this.code = code;
   }
 }
 
@@ -2206,6 +2225,7 @@ async function translateBatch(items: TranslateItem[], settings: Settings, deps: 
 interface Miss {
   item: TranslateItem;
   hash: string;
+  text: string;
 }
 
 export async function translateItems(items: TranslateItem[], deps: TranslatorDeps): Promise<TranslateResponse> {
@@ -2222,7 +2242,7 @@ export async function translateItems(items: TranslateItem[], deps: TranslatorDep
   items.forEach((item, i) => {
     const hit = cached.get(hashes[i]!);
     if (hit !== undefined) results.push({ id: item.id, text: hit });
-    else misses.push({ item, hash: hashes[i]! });
+    else misses.push({ item, hash: hashes[i]!, text: item.text });
   });
   if (!misses.length) return { ok: true, results, failed: [] };
 
@@ -2506,9 +2526,9 @@ test('模式按钮触发 onModeChange 并高亮当前模式', () => {
 test('「总是翻译此网站」勾选触发回调', () => {
   const { calls, q } = setup();
   const input = q<HTMLInputElement>('.check input');
-  input.checked = true;
-  input.dispatchEvent(new Event('change'));
+  input.click();
   assert.equal(calls.always, true);
+  assert.equal(input.checked, true);
 });
 
 test('设置入口触发 onOpenSettings；错误信息可见', () => {
@@ -2638,7 +2658,12 @@ export class Widget {
   private always: HTMLInputElement;
   private msg: HTMLSpanElement;
 
-  constructor(private doc: Document, private cb: WidgetCallbacks) {
+  private doc: Document;
+  private cb: WidgetCallbacks;
+
+  constructor(doc: Document, cb: WidgetCallbacks) {
+    this.doc = doc;
+    this.cb = cb;
     this.host = doc.createElement('div');
     this.host.id = 'bt-widget-host';
     const root = this.host.attachShadow({ mode: 'open' });
@@ -2867,7 +2892,9 @@ export function createDomObserver(
     if (nodes.length) handlers.onAdded(nodes);
     for (const node of texts) handlers.onTextChanged(node);
   };
-  const observer = new MutationObserver((records) => {
+  const win = root.ownerDocument.defaultView;
+  if (!win) throw new Error('no window');
+  const observer = new win.MutationObserver((records) => {
     for (const record of records) {
       if (isOwnNode(record.target)) continue;
       if (record.type === 'childList') {
@@ -2923,7 +2950,10 @@ class PageTranslator {
   private nextId = 1;
   private url = location.href;
 
-  constructor(private doc: Document) {
+  private doc: Document;
+
+  constructor(doc: Document) {
+    this.doc = doc;
     this.injector = new Injector(doc);
   }
 
