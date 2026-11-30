@@ -3658,6 +3658,27 @@ export interface MockServer {
   close(): Promise<void>;
 }
 
+const DICT: Record<string, string> = {
+  'Home / Newsroom': '首页 / 新闻中心',
+  'NVIDIA Announces Expanded National Security and Export Controls Compliance Programs': 'NVIDIA 宣布扩大国家安全与出口管制合规项目',
+  'NVIDIA today announced an expansion of its national security and export control compliance programs to strengthen oversight of how its technology is sold, deployed and accessed worldwide.':
+    'NVIDIA 今日宣布扩大其国家安全与出口管制合规项目，以加强对技术在全球范围内销售、部署和访问方式的监督。',
+  'Protecting U.S. national security and advancing U.S. technological leadership are core priorities for NVIDIA, said Jensen Huang.':
+    '保护美国国家安全、推进美国技术领导地位是 NVIDIA 的核心优先事项，黄仁勋表示。',
+  'Supporting America First-and-Best Supply': '支持美国优先且最佳的供应',
+  'NVIDIA has always supported first and best access to leading U.S. chips for customers in the U.S. and allied countries.':
+    'NVIDIA 始终支持美国及盟国客户优先获得领先的美国芯片。',
+  'Chief Compliance Officer: NVIDIA has created a new role.': '首席合规官：NVIDIA 设立了一个新职位。',
+  'Vice President of Global Intelligence: NVIDIA has a new vice president.': '全球情报副总裁：NVIDIA 新设了一位副总裁。',
+  Program: '项目',
+  Scope: '范围',
+  Compliance: '合规',
+  Worldwide: '全球',
+  'A brand new paragraph': '一个全新的段落',
+};
+
+const translate = (text: string): string => DICT[text] ?? '这是一段测试用的中文译文。';
+
 export async function startMockServer(): Promise<MockServer> {
   const state = { requests: 0, mode: 'ok' as 'ok' | 'unauthorized' };
   const server = http.createServer((req, res) => {
@@ -3681,7 +3702,7 @@ export async function startMockServer(): Promise<MockServer> {
         res.end(
           JSON.stringify({
             id: 'mock',
-            choices: [{ index: 0, message: { role: 'assistant', content: JSON.stringify(texts.map((t) => `【译】${t}`)) }, finish_reason: 'stop' }],
+            choices: [{ index: 0, message: { role: 'assistant', content: JSON.stringify(texts.map(translate)) }, finish_reason: 'stop' }],
             usage: { prompt_tokens: 10, completion_tokens: 10 },
             base_resp: { status_code: 0, status_msg: 'success' },
           }),
@@ -3827,7 +3848,7 @@ test('点击悬浮窗翻译整页：原文保留、译文带框、代码与 tran
   await page.locator(ball).click();
   await expect(page.locator(done).first()).toBeVisible();
   await expect(page.locator('.bt-trans[data-bt-state="pending"]')).toHaveCount(0);
-  await expect(page.locator('h1 + .bt-trans')).toContainText('【译】NVIDIA Announces');
+  await expect(page.locator('h1 + .bt-trans')).toContainText('NVIDIA 宣布扩大国家安全与出口管制合规项目');
   await expect(page.locator('pre + .bt-trans')).toHaveCount(0);
   await expect(page.locator('p[translate="no"] + .bt-trans')).toHaveCount(0);
   const after = await page.evaluate(() => document.body.innerHTML);
@@ -3869,7 +3890,7 @@ test('翻译状态下新增内容会被翻译', async ({ context }) => {
     p.textContent = 'A brand new paragraph';
     document.body.appendChild(p);
   });
-  await expect(page.locator('.bt-trans', { hasText: '【译】A brand new paragraph' })).toHaveCount(1);
+  await expect(page.locator('.bt-trans', { hasText: '一个全新的段落' })).toHaveCount(1);
 });
 
 test('切换仅译文模式后原文隐藏，切回双语后恢复', async ({ context }) => {

@@ -21,7 +21,7 @@ test('点击悬浮窗翻译整页：原文保留、译文带框、代码与 tran
   await page.locator(ball).click();
   await expect(page.locator(done).first()).toBeVisible();
   await expect(page.locator('.bt-trans[data-bt-state="pending"]')).toHaveCount(0);
-  await expect(page.locator('h1 + .bt-trans')).toContainText('【译】NVIDIA Announces');
+  await expect(page.locator('h1 + .bt-trans')).toContainText('NVIDIA 宣布扩大国家安全与出口管制合规项目');
   await expect(page.locator('pre + .bt-trans')).toHaveCount(0);
   await expect(page.locator('p[translate="no"] + .bt-trans')).toHaveCount(0);
   const after = await page.evaluate(() => document.body.innerHTML);
@@ -63,7 +63,7 @@ test('翻译状态下新增内容会被翻译', async ({ context }) => {
     p.textContent = 'A brand new paragraph';
     document.body.appendChild(p);
   });
-  await expect(page.locator('.bt-trans', { hasText: '【译】A brand new paragraph' })).toHaveCount(1);
+  await expect(page.locator('.bt-trans', { hasText: '一个全新的段落' })).toHaveCount(1);
 });
 
 test('切换仅译文模式后原文隐藏，切回双语后恢复', async ({ context }) => {
