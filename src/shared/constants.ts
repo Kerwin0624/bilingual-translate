@@ -11,6 +11,7 @@ export const DEFAULT_SETTINGS: Settings = {
   alwaysTranslateHosts: [],
   disabledHosts: [],
   widgetPosition: 'bottom-right',
+  concurrency: 8,
   hasApiKey: false,
 };
 
@@ -23,7 +24,9 @@ export const LIMITS = {
   maxSegmentChars: 1000,
   cacheMaxEntries: 5000,
   requestTimeoutMs: 180_000,
-  concurrency: 2,
+  concurrency: 8,
+  concurrencyMax: 16,
+  rateLimitCooldownMs: 20_000,
   maxRetries: 3,
   backoffMs: [1000, 2000, 4000],
 } as const;

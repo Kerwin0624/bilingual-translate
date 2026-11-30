@@ -120,6 +120,7 @@ interface Settings {
   alwaysTranslateHosts: string[]; // 打开即自动翻译的域名，默认空
   disabledHosts: string[];        // 不显示悬浮窗的域名，默认空
   widgetPosition: 'bottom-right' | 'bottom-left' | 'right-middle';
+  concurrency: number;
 }
 ```
 
@@ -289,7 +290,7 @@ Content-Type: application/json
 2. 数组长度必须等于输入条数；元素必须是字符串（容忍 `{text: "..."}` 形式）。
 3. 失败 → 原样重试 1 次 → 仍失败 → 批次对半拆开递归 → 单条仍失败 → 该条标记失败，译文块显示「翻译失败 · 点击重试」。
 
-队列与限流：全局并发 2；遇到 429 或 `base_resp.status_code = 1002 / 2045 / 2062` 指数退避 1s → 2s → 4s，最多 3 次。
+队列与限流：默认并发 8（设置里可调 1–16）；遇到 429 或 `base_resp.status_code = 1002 / 2045 / 2062` 时把并发临时减半、20 秒后恢复，并指数退避 1s → 2s → 4s，最多 3 次。
 
 缓存：键 `c:` + sha256(`model\0reasoningEffort\0zh-CN\0原文`).slice(0, 32)；值 `{t: 译文, at: 时间戳}`。每批先批量查缓存，命中部分不进入请求。上限 5000 条，超限时按 `at` 删除最旧的 20%。`storage.local` 不加 `unlimitedStorage`（5,000 条约 1.5 MB，远低于 10 MB 配额）。
 

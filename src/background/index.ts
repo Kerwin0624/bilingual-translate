@@ -1,5 +1,5 @@
 import { LIMITS } from '../shared/constants.ts';
-import type { DisplayMode, TranslateItem } from '../shared/types.ts';
+import type { DisplayMode, Settings, TranslateItem } from '../shared/types.ts';
 import { TranslationCache } from './cache.ts';
 import { TaskQueue } from './queue.ts';
 import { getPublicSettings, getSettings, saveSettings } from './settings.ts';
@@ -8,6 +8,12 @@ import { getUsage } from './usage.ts';
 
 const cache = new TranslationCache(chrome.storage.local);
 const queue = new TaskQueue(LIMITS.concurrency);
+void getSettings().then((s) => queue.setConcurrency(s.concurrency));
+chrome.storage.onChanged.addListener((changes, area) => {
+  if (area !== 'local' || !changes.settings) return;
+  const next = changes.settings.newValue as Partial<Settings> | undefined;
+  if (next && typeof next.concurrency === 'number') queue.setConcurrency(next.concurrency);
+});
 const deps: TranslatorDeps = {
   fetch: (input, init) => fetch(input, init),
   getSettings,

@@ -39,10 +39,21 @@ function makeDeps(settings: Partial<Settings>, fetchMock: FetchMock) {
     fetch: ((url: string, init: RequestInit) => fetchMock(url, init)) as unknown as typeof fetch,
     getSettings: async (): Promise<Settings> => ({ ...DEFAULT_SETTINGS, apiKey: 'k', ...settings }),
     cache: new TranslationCache(installFakeChrome()),
-    queue: new TaskQueue(2),
+    queue: makeQueue(),
     sleep: async () => {},
     recordUsage: async () => {},
   };
+}
+
+function makeQueue(): TaskQueue & { rateLimitCalls: number } {
+  const queue = new TaskQueue(2, 50) as TaskQueue & { rateLimitCalls: number };
+  queue.rateLimitCalls = 0;
+  const base = queue.onRateLimit.bind(queue);
+  queue.onRateLimit = () => {
+    queue.rateLimitCalls++;
+    base();
+  };
+  return queue;
 }
 
 function textsOf(init: RequestInit): string[] {
@@ -142,6 +153,7 @@ test('429：退避重试 3 次后该批失败', async () => {
   assert.equal(n, 4);
   assert.equal(res.ok, true);
   if (res.ok) assert.equal(res.failed[0]!.error.code, 'rate-limit');
+  assert.equal(deps.queue.rateLimitCalls, 3);
 });
 
 test('200 但 base_resp 1008 → 致命错误 balance', async () => {

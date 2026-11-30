@@ -9,6 +9,7 @@ export interface PublicSettings {
   alwaysTranslateHosts: string[];
   disabledHosts: string[];
   widgetPosition: WidgetPosition;
+  concurrency: number;
   hasApiKey: boolean;
 }
 

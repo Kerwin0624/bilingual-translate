@@ -14,6 +14,7 @@ const DEFAULT_PUBLIC: PublicSettings = {
   alwaysTranslateHosts: [],
   disabledHosts: [],
   widgetPosition: 'bottom-right',
+  concurrency: 8,
   hasApiKey: false,
 };
 

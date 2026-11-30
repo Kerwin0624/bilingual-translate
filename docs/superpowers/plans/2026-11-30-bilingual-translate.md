@@ -64,7 +64,7 @@
 ```json @file package.json
 {
   "name": "bilingual-translate",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "private": true,
   "type": "module",
   "description": "把外文网页翻译成中文，原文与译文上下对照的 Chrome 扩展",
@@ -166,7 +166,7 @@ if (watch) {
 {
   "manifest_version": 3,
   "name": "双语对照翻译",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "description": "把外文网页翻译成中文，原文与译文上下对照。",
   "permissions": ["storage"],
   "host_permissions": [
@@ -376,6 +376,7 @@ export interface PublicSettings {
   alwaysTranslateHosts: string[];
   disabledHosts: string[];
   widgetPosition: WidgetPosition;
+  concurrency: number;
   hasApiKey: boolean;
 }
 
@@ -434,6 +435,7 @@ export const DEFAULT_SETTINGS: Settings = {
   alwaysTranslateHosts: [],
   disabledHosts: [],
   widgetPosition: 'bottom-right',
+  concurrency: 8,
   hasApiKey: false,
 };
 
@@ -446,7 +448,9 @@ export const LIMITS = {
   maxSegmentChars: 1000,
   cacheMaxEntries: 5000,
   requestTimeoutMs: 180_000,
-  concurrency: 2,
+  concurrency: 8,
+  concurrencyMax: 16,
+  rateLimitCooldownMs: 20_000,
   maxRetries: 3,
   backoffMs: [1000, 2000, 4000],
 } as const;
@@ -1423,6 +1427,7 @@ test('默认值：M3.1-Flash + max 思考 + 国内基址', async () => {
   assert.equal(s.reasoningEffort, 'max');
   assert.equal(s.baseUrl, 'https://api.minimaxi.com/v1');
   assert.equal(s.displayMode, 'bilingual');
+  assert.equal(s.concurrency, 8);
   assert.deepEqual(s.alwaysTranslateHosts, []);
 });
 
@@ -1789,6 +1794,43 @@ test('并发不超过上限', async () => {
   assert.equal(max, 2);
 });
 
+test('setConcurrency 立即生效', async () => {
+  const queue = new TaskQueue(1);
+  let active = 0;
+  let max = 0;
+  const task = () =>
+    queue.run(async () => {
+      active++;
+      max = Math.max(max, active);
+      await new Promise((resolve) => setTimeout(resolve, 10));
+      active--;
+    });
+  const first = task();
+  queue.setConcurrency(3);
+  await Promise.all([first, task(), task()]);
+  assert.equal(max, 3);
+});
+
+test('onRateLimit 临时减半，冷却后恢复', async () => {
+  const queue = new TaskQueue(4, 100);
+  queue.onRateLimit();
+  let active = 0;
+  let max = 0;
+  const task = () =>
+    queue.run(async () => {
+      active++;
+      max = Math.max(max, active);
+      await new Promise((resolve) => setTimeout(resolve, 10));
+      active--;
+    });
+  await Promise.all([task(), task(), task(), task()]);
+  assert.equal(max, 2);
+  await new Promise((resolve) => setTimeout(resolve, 140));
+  max = 0;
+  await Promise.all([task(), task(), task(), task()]);
+  assert.equal(max, 4);
+});
+
 test('任务抛错不阻塞队列', async () => {
   const queue = new TaskQueue(1);
   await assert.rejects(queue.run(async () => { throw new Error('boom'); }));
@@ -1838,10 +1880,21 @@ function makeDeps(settings: Partial<Settings>, fetchMock: FetchMock) {
     fetch: ((url: string, init: RequestInit) => fetchMock(url, init)) as unknown as typeof fetch,
     getSettings: async (): Promise<Settings> => ({ ...DEFAULT_SETTINGS, apiKey: 'k', ...settings }),
     cache: new TranslationCache(installFakeChrome()),
-    queue: new TaskQueue(2),
+    queue: makeQueue(),
     sleep: async () => {},
     recordUsage: async () => {},
   };
+}
+
+function makeQueue(): TaskQueue & { rateLimitCalls: number } {
+  const queue = new TaskQueue(2, 50) as TaskQueue & { rateLimitCalls: number };
+  queue.rateLimitCalls = 0;
+  const base = queue.onRateLimit.bind(queue);
+  queue.onRateLimit = () => {
+    queue.rateLimitCalls++;
+    base();
+  };
+  return queue;
 }
 
 function textsOf(init: RequestInit): string[] {
@@ -1941,6 +1994,7 @@ test('429：退避重试 3 次后该批失败', async () => {
   assert.equal(n, 4);
   assert.equal(res.ok, true);
   if (res.ok) assert.equal(res.failed[0]!.error.code, 'rate-limit');
+  assert.equal(deps.queue.rateLimitCalls, 3);
 });
 
 test('200 但 base_resp 1008 → 致命错误 balance', async () => {
@@ -1998,24 +2052,58 @@ Expected: FAIL，提示找不到 `../src/background/queue.ts` / `translator.ts`�
 ```ts @file src/background/queue.ts
 export class TaskQueue {
   private active = 0;
+  private reserved = 0;
   private waiting: Array<() => void> = [];
-  private concurrency: number;
+  private base: number;
+  private limit: number;
+  private cooldownMs: number;
+  private restoreTimer: ReturnType<typeof setTimeout> | null = null;
 
-  constructor(concurrency: number) {
-    this.concurrency = concurrency;
+  constructor(concurrency: number, cooldownMs = 20_000) {
+    this.base = Math.max(1, Math.floor(concurrency));
+    this.limit = this.base;
+    this.cooldownMs = cooldownMs;
+  }
+
+  setConcurrency(concurrency: number): void {
+    this.base = Math.max(1, Math.floor(concurrency));
+    this.limit = this.base;
+    this.pump();
+  }
+
+  onRateLimit(): void {
+    this.limit = Math.max(1, Math.floor(this.limit / 2));
+    if (this.restoreTimer) clearTimeout(this.restoreTimer);
+    this.restoreTimer = setTimeout(() => {
+      this.limit = this.base;
+      this.restoreTimer = null;
+      this.pump();
+    }, this.cooldownMs);
+    (this.restoreTimer as unknown as { unref?: () => void }).unref?.();
   }
 
   async run<T>(task: () => Promise<T>): Promise<T> {
-    if (this.active >= this.concurrency) {
+    let waited = false;
+    if (this.active + this.reserved >= this.limit) {
+      waited = true;
       await new Promise<void>((resolve) => this.waiting.push(resolve));
     }
+    if (waited) this.reserved--;
     this.active++;
     try {
       return await task();
     } finally {
       this.active--;
+      this.pump();
+    }
+  }
+
+  private pump(): void {
+    while (this.active + this.reserved < this.limit && this.waiting.length) {
       const next = this.waiting.shift();
-      if (next) next();
+      if (!next) break;
+      this.reserved++;
+      next();
     }
   }
 }
@@ -2228,6 +2316,7 @@ async function attemptWithRetries(items: TranslateItem[], settings: Settings, de
         throw e;
       }
       if (e instanceof RetryableError && attempt < LIMITS.maxRetries) {
+        if (e.code === 'rate-limit') deps.queue.onRateLimit();
         await deps.sleep(LIMITS.backoffMs[attempt]!);
         attempt++;
         continue;
@@ -2357,7 +2446,7 @@ git commit -m "feat: 翻译管线（思考参数映射、解析、四级降级�
 
 ```ts @file src/background/index.ts
 import { LIMITS } from '../shared/constants.ts';
-import type { DisplayMode, TranslateItem } from '../shared/types.ts';
+import type { DisplayMode, Settings, TranslateItem } from '../shared/types.ts';
 import { TranslationCache } from './cache.ts';
 import { TaskQueue } from './queue.ts';
 import { getPublicSettings, getSettings, saveSettings } from './settings.ts';
@@ -2366,6 +2455,12 @@ import { getUsage } from './usage.ts';
 
 const cache = new TranslationCache(chrome.storage.local);
 const queue = new TaskQueue(LIMITS.concurrency);
+void getSettings().then((s) => queue.setConcurrency(s.concurrency));
+chrome.storage.onChanged.addListener((changes, area) => {
+  if (area !== 'local' || !changes.settings) return;
+  const next = changes.settings.newValue as Partial<Settings> | undefined;
+  if (next && typeof next.concurrency === 'number') queue.setConcurrency(next.concurrency);
+});
 const deps: TranslatorDeps = {
   fetch: (input, init) => fetch(input, init),
   getSettings,
@@ -2962,6 +3057,7 @@ const DEFAULT_PUBLIC: PublicSettings = {
   alwaysTranslateHosts: [],
   disabledHosts: [],
   widgetPosition: 'bottom-right',
+  concurrency: 8,
   hasApiKey: false,
 };
 
@@ -3308,6 +3404,11 @@ git commit -m "feat: 页面编排（悬浮窗触发、整页翻译、动态内�
           <select id="reasoningEffort"></select>
           <small id="effortHint"></small>
         </label>
+        <label class="field">
+          <span>并发数</span>
+          <input id="concurrency" type="number" min="1" max="16" step="1" />
+          <small>同时发出的翻译请求数（1–16）。账号被限流时自动减半，20 秒后恢复。</small>
+        </label>
         <div class="row">
           <button id="save" type="button" class="primary">保存</button>
           <button id="test" type="button" class="ghost">保存并测试连接</button>
@@ -3404,7 +3505,7 @@ button.small { height: 28px; padding: 0 10px; font-size: 12px; }
 - [ ] **Step 3: 写逻辑**
 
 ```ts @file src/options/options.ts
-import { DEFAULT_SETTINGS } from '../shared/constants.ts';
+import { DEFAULT_SETTINGS, LIMITS } from '../shared/constants.ts';
 import type { DisplayMode, ReasoningEffort, Settings, WidgetPosition } from '../shared/types.ts';
 
 const $ = <T extends HTMLElement>(id: string): T => document.getElementById(id) as T;
@@ -3525,6 +3626,10 @@ async function save(): Promise<boolean> {
     reasoningEffort: $<HTMLSelectElement>('reasoningEffort').value as ReasoningEffort,
     displayMode: $<HTMLSelectElement>('displayMode').value as DisplayMode,
     widgetPosition: $<HTMLSelectElement>('widgetPosition').value as WidgetPosition,
+    concurrency: Math.min(
+      LIMITS.concurrencyMax,
+      Math.max(1, Math.floor(Number($<HTMLInputElement>('concurrency').value)) || DEFAULT_SETTINGS.concurrency),
+    ),
   });
   return true;
 }
@@ -3537,6 +3642,7 @@ async function init(): Promise<void> {
   fillEfforts(s.model, s.reasoningEffort);
   $<HTMLSelectElement>('displayMode').value = s.displayMode;
   $<HTMLSelectElement>('widgetPosition').value = s.widgetPosition;
+  $<HTMLInputElement>('concurrency').value = String(s.concurrency);
   await refreshLists();
   await refreshUsage();
 

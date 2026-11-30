@@ -10,6 +10,7 @@ test('默认值：M3.1-Flash + max 思考 + 国内基址', async () => {
   assert.equal(s.reasoningEffort, 'max');
   assert.equal(s.baseUrl, 'https://api.minimaxi.com/v1');
   assert.equal(s.displayMode, 'bilingual');
+  assert.equal(s.concurrency, 8);
   assert.deepEqual(s.alwaysTranslateHosts, []);
 });
 

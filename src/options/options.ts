@@ -1,4 +1,4 @@
-import { DEFAULT_SETTINGS } from '../shared/constants.ts';
+import { DEFAULT_SETTINGS, LIMITS } from '../shared/constants.ts';
 import type { DisplayMode, ReasoningEffort, Settings, WidgetPosition } from '../shared/types.ts';
 
 const $ = <T extends HTMLElement>(id: string): T => document.getElementById(id) as T;
@@ -119,6 +119,10 @@ async function save(): Promise<boolean> {
     reasoningEffort: $<HTMLSelectElement>('reasoningEffort').value as ReasoningEffort,
     displayMode: $<HTMLSelectElement>('displayMode').value as DisplayMode,
     widgetPosition: $<HTMLSelectElement>('widgetPosition').value as WidgetPosition,
+    concurrency: Math.min(
+      LIMITS.concurrencyMax,
+      Math.max(1, Math.floor(Number($<HTMLInputElement>('concurrency').value)) || DEFAULT_SETTINGS.concurrency),
+    ),
   });
   return true;
 }
@@ -131,6 +135,7 @@ async function init(): Promise<void> {
   fillEfforts(s.model, s.reasoningEffort);
   $<HTMLSelectElement>('displayMode').value = s.displayMode;
   $<HTMLSelectElement>('widgetPosition').value = s.widgetPosition;
+  $<HTMLInputElement>('concurrency').value = String(s.concurrency);
   await refreshLists();
   await refreshUsage();
 

@@ -45,6 +45,11 @@
           <select id="reasoningEffort"></select>
           <small id="effortHint"></small>
         </label>
+        <label class="field">
+          <span>并发数</span>
+          <input id="concurrency" type="number" min="1" max="16" step="1" />
+          <small>同时发出的翻译请求数（1–16）。账号被限流时自动减半，20 秒后恢复。</small>
+        </label>
         <div class="row">
           <button id="save" type="button" class="primary">保存</button>
           <button id="test" type="button" class="ghost">保存并测试连接</button>

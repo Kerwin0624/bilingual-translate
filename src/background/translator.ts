@@ -202,6 +202,7 @@ async function attemptWithRetries(items: TranslateItem[], settings: Settings, de
         throw e;
       }
       if (e instanceof RetryableError && attempt < LIMITS.maxRetries) {
+        if (e.code === 'rate-limit') deps.queue.onRateLimit();
         await deps.sleep(LIMITS.backoffMs[attempt]!);
         attempt++;
         continue;
