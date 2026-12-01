@@ -1,4 +1,8 @@
-import type { DisplayMode, PublicSettings, TranslateItem, TranslateResponse } from '../shared/types.ts';
+import { DEFAULT_FEATURES } from '../shared/constants.ts';
+import type { AskResponse, DisplayMode, FeatureKey, FeatureModel, PublicSettings, TranslateItem, TranslateResponse } from '../shared/types.ts';
+import { renderDeepCard, renderDeepError, renderDeepLoading } from './deepcard.ts';
+import { Drawer } from './drawer.ts';
+import { SelectionPopover } from './select.ts';
 import { planBatches } from './batcher.ts';
 import { extractUnits, nearestBlockAncestor, type Unit } from './extract.ts';
 import { Injector } from './inject.ts';
@@ -15,6 +19,8 @@ const DEFAULT_PUBLIC: PublicSettings = {
   concurrency: 8,
   hasApiKey: false,
   activeProfile: null,
+  features: DEFAULT_FEATURES,
+  hasTavilyKey: false,
 };
 
 const VISIBLE_MARGIN = '400px 0px';
@@ -39,6 +45,9 @@ class PageTranslator {
   private flushTimer: ReturnType<typeof setTimeout> | null = null;
   private nextId = 1;
   private url = location.href;
+  private popover: SelectionPopover | null = null;
+  private drawer: Drawer | null = null;
+  private askContext = '';
   private doc: Document;
 
   constructor(doc: Document) {
@@ -58,6 +67,16 @@ class PageTranslator {
       onOpenSettings: () => void this.send({ type: 'open-options' }),
     });
     this.injector.applyDisplayMode(this.settings.displayMode);
+    this.popover = new SelectionPopover(this.doc, {
+      onAsk: (text) => this.openAsk(this.pageContext(text)),
+      onDeep: (block) => this.openDeep(block),
+    });
+    this.drawer = new Drawer(this.doc, {
+      onSend: (question) => void this.sendAsk(question),
+      onWebChange: (on) => void this.send({ type: 'set-feature-web', feature: 'ask', on }),
+      onOpenSettings: () => void this.send({ type: 'open-options' }),
+      onOpenChange: (open) => this.widget?.update({ hidden: open }),
+    });
     this.syncWidget();
 
     chrome.runtime.onMessage.addListener((msg: { type?: string }) => {
@@ -384,8 +403,85 @@ class PageTranslator {
     if (owner) this.refreshUnit(owner);
   }
 
+  private pageContext(text: string): string {
+    return `${text}\n\n页面标题：${this.doc.title}\n网址：${location.href}`;
+  }
+
+  private modelLabel(feature: FeatureKey): string {
+    const f: FeatureModel = this.settings.features[feature];
+    const effort = f.reasoningEffort === 'off' ? '关闭' : f.reasoningEffort;
+    const web = feature === 'translate' ? '' : f.web ? ' · 联网核对开' : ' · 联网核对关';
+    return `${f.model} · 思考 ${effort}${web}`;
+  }
+
+  private openAsk(context: string, preset?: string): void {
+    if (!this.drawer) return;
+    this.askContext = context;
+    const f = this.settings.features.ask;
+    this.drawer.open({
+      quote: context,
+      modelLabel: this.modelLabel('ask'),
+      web: f.web,
+      ghost: preset ?? '解释这段内容的含义，并说明它对我方采购选型意味着什么',
+    });
+  }
+
+  private async sendAsk(question: string): Promise<void> {
+    if (!this.drawer) return;
+    const drawer = this.drawer;
+    drawer.appendQuestion(question);
+    drawer.setBusy(true);
+    try {
+      const res = (await chrome.runtime.sendMessage({
+        type: 'ask',
+        request: { feature: 'ask', context: this.askContext, question, history: drawer.history().slice(0, -1) },
+      })) as AskResponse | undefined;
+      if (!res || !res.ok) {
+        drawer.appendError(res?.error ?? '扩展后台无响应');
+      } else {
+        drawer.appendAnswer(res.answer, res.sources, res.webUsed);
+        drawer.setGhost('它的生效时间和适用范围是什么？');
+      }
+    } catch {
+      drawer.appendError('扩展后台无响应，请刷新页面');
+    } finally {
+      drawer.setBusy(false);
+    }
+  }
+
+  private openDeep(block: Element | null): void {
+    if (!block) return;
+    const unit = [...this.units.values()].find((u) => u.el === block || u.el.contains(block));
+    const text = unit ? unit.segments.join('\n') : (block.textContent ?? '').trim();
+    if (!text) return;
+    const anchor = unit ? this.doc.querySelector('.bt-trans[data-bt-for="' + unit.id + '"]') ?? block : block;
+    const existing = anchor.nextElementSibling;
+    if (existing && existing.classList.contains('bt-deep-card')) existing.remove();
+    const context = this.pageContext(text);
+    const loading = renderDeepLoading(this.doc);
+    anchor.after(loading);
+    const done = (res: AskResponse | undefined) => {
+      loading.remove();
+      if (!res || !res.ok || !res.deep) {
+        anchor.after(renderDeepError(this.doc, res?.error ?? '深读失败', () => this.openDeep(block)));
+        return;
+      }
+      anchor.after(renderDeepCard(this.doc, res.deep, res.sources, res.webUsed, (q) => this.openAsk(context, q)));
+    };
+    void chrome.runtime
+      .sendMessage({ type: 'ask', request: { feature: 'deep', context, question: '请解读这段原文' } })
+      .then((res: unknown) => done(res as AskResponse | undefined))
+      .catch(() => done(undefined));
+  }
+
   private onClick(e: Event): void {
     const target = e.target as Element | null;
+    const chip = target?.closest?.('.bt-deep-chip') as HTMLElement | null;
+    if (chip) {
+      const unit = chip.dataset.btDeep ? this.units.get(chip.dataset.btDeep) : undefined;
+      this.openDeep(unit ? unit.el : chip.closest('.bt-trans'));
+      return;
+    }
     const block = target?.closest?.('.bt-trans[data-bt-state="error"]') as HTMLElement | null;
     if (!block) return;
     const uid = block.dataset.btFor;
@@ -398,7 +494,7 @@ class PageTranslator {
   private isOwnNode(node: Node): boolean {
     const el = node.nodeType === 1 ? (node as Element) : node.parentElement;
     if (!el) return false;
-    return Boolean(el.closest('.bt-trans, #bt-widget-host'));
+    return Boolean(el.closest('.bt-trans, #bt-widget-host, #bt-drawer-host, #bt-select-host'));
   }
 
   private watchNavigation(): void {

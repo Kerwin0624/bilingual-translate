@@ -2,6 +2,7 @@ export type DisplayMode = 'bilingual' | 'translation-only';
 export type ReasoningEffort = 'low' | 'medium' | 'high' | 'xhigh' | 'max' | 'off';
 export type WidgetPosition = 'bottom-right' | 'bottom-left' | 'right-middle';
 export type ApiProtocol = 'openai' | 'anthropic';
+export type FeatureKey = 'translate' | 'ask' | 'deep';
 
 export interface ApiProfile {
   id: string;
@@ -13,10 +14,22 @@ export interface ApiProfile {
   reasoningEffort: ReasoningEffort;
 }
 
+export interface FeatureModel {
+  model: string;
+  reasoningEffort: ReasoningEffort;
+  web: boolean;
+}
+
 export interface ActiveProfileInfo {
   label: string;
   protocol: ApiProtocol;
   model: string;
+}
+
+export interface ModelList {
+  syncedAt: string;
+  baseUrl: string;
+  models: string[];
 }
 
 export interface PublicSettings {
@@ -27,11 +40,16 @@ export interface PublicSettings {
   concurrency: number;
   hasApiKey: boolean;
   activeProfile: ActiveProfileInfo | null;
+  features: Record<FeatureKey, FeatureModel>;
+  hasTavilyKey: boolean;
 }
 
 export interface Settings extends PublicSettings {
   profiles: ApiProfile[];
   activeProfileId: string;
+  tavilyKey: string;
+  tavilyBaseUrl: string;
+  modelList: ModelList | null;
 }
 
 export interface TranslateItem {
@@ -68,3 +86,32 @@ export interface FailedItem {
 export type TranslateResponse =
   | { ok: true; results: TranslateResult[]; failed: FailedItem[] }
   | { ok: false; error: TranslateError };
+
+export interface SearchSource {
+  title: string;
+  url: string;
+}
+
+export interface AskRequest {
+  feature: 'ask' | 'deep';
+  context: string;
+  question: string;
+  history?: Array<{ role: 'user' | 'assistant'; text: string }>;
+}
+
+export interface DeepCard {
+  one: string;
+  terms: string[];
+  background: string;
+  procurement: string;
+  questions: string[];
+}
+
+export interface AskResponse {
+  ok: boolean;
+  answer: string;
+  deep?: DeepCard | null;
+  sources: SearchSource[];
+  webUsed: boolean;
+  error?: string;
+}

@@ -1,0 +1,264 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>追问 / 深读 · 交互 Demo</title>
+<style>
+  :root { --fg:#1f2329; --muted:#6b7280; --line:#e3e6ea; --bg:#f6f7f9; --card:#fff; --accent:#3b6fd4; --accent-soft:#eaf0fb; --border:#c9ced4; }
+  * { box-sizing: border-box; }
+  body { margin:0; background:var(--bg); color:var(--fg); font:16px/1.7 -apple-system, BlinkMacSystemFont, "PingFang SC", "Microsoft YaHei", "Noto Sans CJK SC", sans-serif; }
+  .demo-bar { position:sticky; top:0; z-index:50; background:#11161d; color:#e8ecf1; font-size:13px; padding:8px 16px; display:flex; gap:16px; flex-wrap:wrap; align-items:center; }
+  .demo-bar b { color:#fff; }
+  .demo-bar span { opacity:.8; }
+  .page { max-width:720px; margin:0 auto; padding:28px 20px 160px; }
+  h1 { font-size:30px; line-height:1.3; margin:0 0 18px; }
+  h2 { font-size:20px; margin:34px 0 10px; }
+  p.src { margin:0 0 6px; }
+  .bt-trans { position:relative; margin:6px 0 14px; padding:6px 10px; border:1px dashed var(--border); color:var(--fg); }
+  .bt-trans:hover .deep-chip, .deep-chip:focus-visible { opacity:1; }
+  .deep-chip { position:absolute; top:-12px; right:8px; opacity:.55; transition:opacity .15s; border:1px solid var(--line); background:var(--card); color:var(--accent); font-size:12px; line-height:1; padding:5px 9px; border-radius:999px; cursor:pointer; }
+  .deep-card { margin:8px 0 16px; border:1px solid var(--line); border-left:3px solid var(--accent); border-radius:10px; background:var(--card); padding:14px 16px; }
+  .deep-card header { display:flex; gap:8px; align-items:center; flex-wrap:wrap; margin-bottom:8px; }
+  .tag { font-size:12px; padding:2px 8px; border-radius:999px; background:var(--accent-soft); color:var(--accent); }
+  .tag.gray { background:#f0f1f3; color:var(--muted); }
+  .deep-card h4 { margin:10px 0 4px; font-size:14px; color:var(--muted); font-weight:600; }
+  .deep-card p { margin:0; font-size:15px; }
+  .deep-card ul { margin:4px 0 0; padding-left:18px; font-size:15px; }
+  .deep-actions { display:flex; gap:8px; flex-wrap:wrap; margin-top:12px; }
+  .btn { border:1px solid var(--line); background:var(--card); color:var(--fg); font:inherit; font-size:13px; padding:6px 12px; border-radius:8px; cursor:pointer; }
+  .btn.primary { background:var(--accent); border-color:var(--accent); color:#fff; }
+  .btn.ghost:hover { border-color:var(--accent); color:var(--accent); }
+  .note { font-size:12px; color:var(--muted); margin-top:10px; }
+  .pop { position:absolute; z-index:60; display:none; gap:0; background:#1b1f26; color:#fff; border-radius:10px; padding:4px; box-shadow:0 8px 24px rgba(0,0,0,.22); }
+  .pop button { border:0; background:transparent; color:#fff; font:inherit; font-size:13px; padding:6px 12px; border-radius:7px; cursor:pointer; }
+  .pop button:hover { background:rgba(255,255,255,.14); }
+  .pop .sep { width:1px; background:rgba(255,255,255,.18); margin:4px 2px; }
+  .drawer { position:fixed; top:0; right:0; bottom:0; width:400px; max-width:92vw; background:var(--card); border-left:1px solid var(--line); box-shadow:-12px 0 32px rgba(0,0,0,.10); transform:translateX(102%); transition:transform .22s cubic-bezier(.2,.8,.2,1); z-index:70; display:flex; flex-direction:column; }
+  .drawer.open { transform:none; }
+  .drawer header { padding:14px 16px 10px; border-bottom:1px solid var(--line); }
+  .drawer header .row { display:flex; align-items:center; gap:8px; flex-wrap:wrap; }
+  .drawer header .title { font-weight:700; font-size:15px; }
+  .quote { margin-top:10px; padding:8px 10px; background:#f5f6f8; border-left:3px solid var(--border); font-size:13px; color:#3b4149; max-height:88px; overflow:auto; white-space:pre-wrap; }
+  .thread { flex:1; overflow:auto; padding:14px 16px; display:flex; flex-direction:column; gap:12px; }
+  .msg.q { align-self:flex-end; max-width:86%; background:var(--accent); color:#fff; padding:8px 12px; border-radius:12px 12px 2px 12px; font-size:14px; }
+  .msg.a { align-self:flex-start; max-width:96%; background:#f5f6f8; padding:10px 12px; border-radius:12px 12px 12px 2px; font-size:14px; }
+  .msg.a .badge { display:inline-block; font-size:12px; color:var(--muted); margin-bottom:6px; }
+  .sources { margin-top:8px; padding-top:8px; border-top:1px dashed var(--line); font-size:13px; }
+  .sources a { color:var(--accent); text-decoration:none; }
+  .sources li { margin:2px 0; }
+  .composer { border-top:1px solid var(--line); padding:10px 12px 12px; }
+  .input-wrap { position:relative; }
+  .ghost { position:absolute; inset:8px 10px auto 10px; color:#a3a9b3; font-size:14px; line-height:1.6; pointer-events:none; white-space:pre-wrap; }
+  .composer textarea { width:100%; min-height:66px; resize:vertical; border:1px solid var(--line); border-radius:10px; padding:8px 10px; font:inherit; font-size:14px; line-height:1.6; background:transparent; position:relative; }
+  .composer textarea:focus { outline:2px solid var(--accent); outline-offset:1px; }
+  .composer .row { display:flex; align-items:center; gap:8px; margin-top:8px; }
+  .composer .hint { font-size:12px; color:var(--muted); flex:1; }
+  .switch { display:inline-flex; align-items:center; gap:6px; font-size:12px; color:var(--muted); cursor:pointer; user-select:none; }
+  .switch input { accent-color:var(--accent); }
+  .widget { position:fixed; right:20px; bottom:24px; z-index:65; }
+  .ball { width:40px; height:40px; border-radius:50%; border:1px solid rgba(0,0,0,.08); background:rgba(255,255,255,.86); -webkit-backdrop-filter:blur(12px); backdrop-filter:blur(12px); box-shadow:0 6px 20px rgba(0,0,0,.16); color:var(--accent); font-weight:700; font-size:16px; display:grid; place-items:center; cursor:pointer; opacity:.7; transition:opacity .15s, transform .15s; }
+  .ball:hover { opacity:1; transform:scale(1.06); }
+  .card { position:absolute; right:0; bottom:50px; width:200px; padding:12px; border-radius:14px; background:rgba(27,31,38,.92); color:#f2f4f7; border:1px solid rgba(255,255,255,.1); box-shadow:0 10px 30px rgba(0,0,0,.24); display:none; flex-direction:column; gap:8px; font-size:13px; }
+  .widget:hover .card { display:flex; }
+  .card .item { opacity:.9; }
+  .card .item.dim { opacity:.5; }
+</style>
+</head>
+<body>
+<div class="demo-bar"><b>交互 Demo</b><span>静态页面，不调用任何接口；文案是示例。</span><span>追问 = 选中文字后浮出的工具条；深读 = 译文块右上角的「深读」。</span></div>
+
+<main class="page" id="page">
+  <h1>NVIDIA Announces Expanded National Security and Export Controls Compliance Programs</h1>
+
+  <p class="src" data-i="0">NVIDIA today announced an expansion of its national security and export control compliance programs to strengthen oversight of how its technology is sold, deployed and accessed worldwide.</p>
+  <div class="bt-trans" data-i="0">NVIDIA 今日宣布扩大其国家安全与出口管制合规项目，以加强对技术在全球范围内销售、部署和访问方式的监督。<button class="deep-chip" data-deep="0">深读</button></div>
+
+  <h2>Supporting America First-and-Best Supply</h2>
+  <p class="src" data-i="1">NVIDIA has always supported first and best access to leading U.S. chips for customers in the U.S. and allied countries. We have confidence in Congress, working with the Administration, to establish appropriate limits — including which chips can be exported to countries of concern and in what quantities.</p>
+  <div class="bt-trans" data-i="1">NVIDIA 始终支持美国及盟国客户优先获得领先的美国芯片。我们相信国会与政府合作，能够确立适当的限制——包括哪些芯片可以出口到受关注国家、以及出口数量。<button class="deep-chip" data-deep="1">深读</button></div>
+
+  <p class="src" data-i="2">These new programs will enhance NVIDIA's end-to-end compliance programs, training and operations, enabling deep integration with the customer, partner and sales, operations and finance teams' functions globally.</p>
+  <div class="bt-trans" data-i="2">这些新项目将强化 NVIDIA 的端到端合规体系、培训与运营，使其与客户、合作伙伴以及销售、运营和财务团队的全球职能深度整合。<button class="deep-chip" data-deep="2">深读</button></div>
+
+  <h2>Implementing Remote Cloud Access Protections</h2>
+  <p class="src" data-i="3">NVIDIA is implementing the U.S. Department of Commerce's new remote access rules worldwide. NVIDIA will work across the industry to comply with the evolving rules regarding cloud services, while competing to build American infrastructure in every approved region.</p>
+  <div class="bt-trans" data-i="3">NVIDIA 正在全球范围落实美国商务部新出台的远程访问规则。NVIDIA 将与全行业合作以遵守不断演进的云服务规则，同时在每个获批地区竞争建设美国基础设施。<button class="deep-chip" data-deep="3">深读</button></div>
+</main>
+
+<div class="pop" id="pop"><button data-act="ask">追问</button><span class="sep"></span><button data-act="deep">深读</button></div>
+
+<aside class="drawer" id="drawer" aria-label="追问">
+  <header>
+    <div class="row"><span class="title">追问</span><span class="tag" id="modelTag">MiniMax-M3.1-Flash · 思考 中</span><label class="switch"><input type="checkbox" id="web" checked> 联网核对</label></div>
+    <div class="quote" id="quote"></div>
+  </header>
+  <div class="thread" id="thread"></div>
+  <div class="composer">
+    <div class="input-wrap">
+      <div class="ghost" id="ghost"></div>
+      <textarea id="input" rows="3" spellcheck="false"></textarea>
+    </div>
+    <div class="row">
+      <span class="hint" id="hint">按 Tab 接受预填，或直接输入你的问题</span>
+      <button class="btn primary" id="send">发送</button>
+    </div>
+  </div>
+</aside>
+
+<div class="widget"><div class="card"><div class="item">显示原文</div><div class="item">双语 / 仅译文</div><div class="item dim">读这一页（后续版本）</div><div class="item">设置</div></div><div class="ball">译</div></div>
+
+<script>
+const $ = (s) => document.querySelector(s);
+const state = { text: '', block: null, turns: 0 };
+
+const DEEP = {
+  0: { one: 'NVIDIA 把出口管制合规从「遵守规则」升级成「主动参与规则制定」，信号意义大于条文本身。',
+        terms: ['出口管制合规（Export Compliance）：对受管制物项的最终用户、用途、目的地做筛查与留痕。', '端到端（End-to-End）：覆盖销售、交付、运维、财务全流程，而非只卡在发货环节。'],
+        bg: '背景：美国商务部 BIS 近年把「算力出口」从单点禁令扩展到云端远程访问与最终用户核查，NVIDIA 是被点名最多的厂商。',
+        biz: '对采购的启示：向 NVIDIA 采购时，合同里的合规条款、最终用户声明、远程运维边界会比过去更严格，交付周期可能变长。',
+        qs: ['这套合规要求会写进采购合同吗？', '远程运维与云端访问的限制具体到什么粒度？'] },
+  1: { one: '核心是「优先供应美国与盟国」，对其他市场是「受控供应」。',
+        terms: ['受关注国家（Countries of Concern）：BIS 清单中的特定目的地。', '数量限制：按型号与算力档位设出口配额。'],
+        bg: '背景：先进 AI 芯片的出口配额已经从「能不能卖」变成「能卖多少、卖给谁」。',
+        biz: '对采购的启示：非美国/盟国主体的交付优先级、可得数量、审批周期都存在不确定性，排产计划要留缓冲。',
+        qs: ['配额是怎么在客户之间分配的？', '盟国身份的认定标准是什么？'] },
+  2: { one: '合规能力被做成了产品的一部分，而不是后台成本中心。',
+        terms: ['合规体系（Compliance Program）：制度、流程、培训、系统四件套。'],
+        bg: '背景：头部芯片厂商正在把合规数据与销售、财务系统打通，形成可审计的链路。',
+        biz: '对采购的启示：合规审查会延伸到经销商与最终用户，我方的使用场景与流向需要可被追溯。',
+        qs: ['需要我方提供哪些最终用户材料？'] },
+  3: { one: '云端远程访问被纳入管制，「通过云绕过出口限制」这条路正在被堵上。',
+        terms: ['远程访问规则（Remote Access Rules）：对受控芯片的云端调用与远程运维做限制。', '获批地区（Approved Region）：允许部署与访问的地理范围。'],
+        bg: '背景：BIS 的新规把「芯片在哪里」扩展到「谁在远程用」，影响所有云算力与托管服务。',
+        biz: '对采购的启示：托管/租赁算力时，要确认服务商所在地区与访问主体的合规状态，否则有断服风险。',
+        qs: ['这条规则对租赁算力有什么影响？', '获批地区名单在哪里查？'] }
+};
+
+function blockOf(node) {
+  const el = node.nodeType === 1 ? node : node.parentElement;
+  return el && el.closest ? el.closest('p.src, h1, h2, .bt-trans') : null;
+}
+
+document.addEventListener('mouseup', (e) => {
+  if (e.target instanceof Element && e.target.closest('#pop, #drawer, .widget, .deep-chip')) return;
+  const sel = window.getSelection();
+  const text = sel ? sel.toString().trim() : '';
+  const pop = $('#pop');
+  if (text.length < 2) { pop.style.display = 'none'; return; }
+  state.text = text;
+  state.block = blockOf(sel.anchorNode);
+  const r = sel.getRangeAt(0).getBoundingClientRect();
+  pop.style.display = 'flex';
+  pop.style.left = Math.max(8, Math.min(window.innerWidth - 150, window.scrollX + r.left)) + 'px';
+  pop.style.top = (window.scrollY + r.bottom + 8) + 'px';
+});
+
+$('#pop').addEventListener('click', (e) => {
+  const act = e.target.dataset.act;
+  if (!act) return;
+  $('#pop').style.display = 'none';
+  if (act === 'ask') openDrawer(state.text);
+  if (act === 'deep' && state.block) openDeep(Number(state.block.dataset.i ?? -1), state.block);
+});
+
+document.addEventListener('click', (e) => {
+  const chip = e.target.closest('.deep-chip');
+  if (chip) openDeep(Number(chip.dataset.deep), chip.closest('.bt-trans'));
+});
+
+function openDeep(i, anchor) {
+  const d = DEEP[i];
+  if (!d || !anchor) return;
+  const old = anchor.nextElementSibling;
+  if (old && old.classList.contains('deep-card')) { old.remove(); return; }
+  const card = document.createElement('div');
+  card.className = 'deep-card';
+  card.innerHTML =
+    '<header><span class="tag">深读</span><span class="tag gray">MiniMax-M3.1-Flash · 思考 最高</span><span class="tag gray">已联网核对 · 3 个来源</span></header>' +
+    '<h4>一句话结论</h4><p></p><h4>术语</h4><ul></ul><h4>行业背景</h4><p class="bg"></p><h4>对采购的启示</h4><p class="biz"></p>' +
+    '<div class="deep-actions"></div><div class="note">以上为模型解读，非原文；涉及事实与数字请以原文和来源为准。</div>';
+  card.querySelector('p').textContent = d.one;
+  const ul = card.querySelector('ul');
+  for (const t of d.terms) { const li = document.createElement('li'); li.textContent = t; ul.appendChild(li); }
+  card.querySelector('.bg').textContent = d.bg;
+  card.querySelector('.biz').textContent = d.biz;
+  const actions = card.querySelector('.deep-actions');
+  for (const q of d.qs) {
+    const b = document.createElement('button');
+    b.className = 'btn ghost'; b.textContent = q;
+    b.addEventListener('click', () => openDrawer(anchor.previousElementSibling ? anchor.previousElementSibling.textContent : state.text, q));
+    actions.appendChild(b);
+  }
+  const more = document.createElement('button');
+  more.className = 'btn primary'; more.textContent = '继续追问';
+  more.addEventListener('click', () => openDrawer(anchor.previousElementSibling ? anchor.previousElementSibling.textContent : state.text));
+  actions.appendChild(more);
+  anchor.after(card);
+}
+
+function openDrawer(context, preset) {
+  $('#quote').textContent = context.length > 260 ? context.slice(0, 260) + '…' : context;
+  $('#thread').textContent = '';
+  state.turns = 0;
+  $('#drawer').classList.add('open');
+  setGhost(preset || '解释这段内容的含义，并说明它对我方采购选型意味着什么');
+  setTimeout(() => $('#input').focus(), 240);
+}
+
+function setGhost(text) {
+  $('#ghost').textContent = text;
+  $('#input').value = '';
+  $('#ghost').style.display = 'block';
+  $('#hint').textContent = '按 Tab 接受预填，或直接输入你的问题';
+}
+
+const input = $('#input');
+input.addEventListener('keydown', (e) => {
+  if (e.key === 'Tab' && !$('#input').value && $('#ghost').style.display !== 'none') {
+    e.preventDefault();
+    input.value = $('#ghost').textContent;
+    $('#ghost').style.display = 'none';
+    $('#hint').textContent = '已接受预填，可继续修改';
+    input.setSelectionRange(input.value.length, input.value.length);
+  }
+});
+input.addEventListener('input', () => {
+  $('#ghost').style.display = input.value ? 'none' : 'block';
+});
+
+$('#send').addEventListener('click', () => {
+  const q = input.value.trim() || $('#ghost').textContent;
+  if (!q) return;
+  const thread = $('#thread');
+  const qm = document.createElement('div');
+  qm.className = 'msg q'; qm.textContent = q;
+  thread.appendChild(qm);
+  const web = $('#web').checked;
+  const am = document.createElement('div');
+  am.className = 'msg a';
+  const badge = web ? '已联网核对 · 3 个来源' : '仅基于原文与模型知识，未联网核对';
+  am.innerHTML = '<span class="badge"></span><div class="body"></div>';
+  am.querySelector('.badge').textContent = badge;
+  am.querySelector('.body').textContent = state.turns === 0
+    ? '这段话的意思是：NVIDIA 把出口管制合规做成覆盖销售、交付、运维、财务的端到端体系，并强调与客户、伙伴的流程整合。对我方而言，这意味着合规审查会延伸到最终用户与使用场景，合同条款和交付周期都可能收紧。' + (web ? ' [1][2]' : '')
+    : '补充：受关注国家的认定以 BIS 公布的清单为准，配额按型号与算力档位分配，具体数量需以当期公告为准。' + (web ? ' [3]' : '');
+  if (web) {
+    const s = document.createElement('div');
+    s.className = 'sources';
+    s.innerHTML = '<b>来源</b><ol><li><a href="https://www.bis.gov" target="_blank" rel="noreferrer">bis.gov · 出口管制规则</a></li><li><a href="https://nvidianews.nvidia.com" target="_blank" rel="noreferrer">nvidianews.nvidia.com · 官方新闻稿</a></li><li><a href="https://www.reuters.com" target="_blank" rel="noreferrer">reuters.com · 报道</a></li></ol>';
+    am.appendChild(s);
+  }
+  thread.appendChild(am);
+  thread.scrollTop = thread.scrollHeight;
+  state.turns++;
+  setGhost(state.turns === 1 ? '它的生效时间和适用范围是什么？' : '还有哪些信息需要我方在采购前确认？');
+});
+
+$('#web').addEventListener('change', (e) => {
+  $('#modelTag').textContent = e.target.checked ? 'MiniMax-M3.1-Flash · 思考 中 · 联网核对开' : 'MiniMax-M3.1-Flash · 思考 中';
+});
+$('#modelTag').textContent = 'MiniMax-M3.1-Flash · 思考 中 · 联网核对开';
+</script>
+</body>
+</html>

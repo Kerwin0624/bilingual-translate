@@ -14,7 +14,7 @@ test('段落：占位 → 译文 → 恢复后与原始 HTML 完全一致', () =
   assert.equal(document.querySelector('.bt-trans')!.getAttribute('data-bt-state'), 'pending');
   injector.setTranslation(units[0]!.id, '你好，世界。');
   const block = document.querySelector('.bt-trans')!;
-  assert.equal(block.textContent, '你好，世界。');
+  assert.equal(block.querySelector('.bt-content')!.textContent, '你好，世界。');
   assert.equal(block.getAttribute('data-bt-state'), 'done');
   injector.removeAll();
   assert.equal(document.body.innerHTML, before);
@@ -58,7 +58,7 @@ test('多段译文用换行连接', () => {
   const { units } = extractUnits(document.body);
   injector.addPlaceholder(units[0]!);
   injector.setTranslation(units[0]!.id, '第一行\n第二行');
-  assert.equal(document.querySelector('.bt-trans')!.textContent, '第一行\n第二行');
+  assert.equal(document.querySelector('.bt-trans .bt-content')!.textContent, '第一行\n第二行');
 });
 
 test('错误状态与重试回到占位', () => {

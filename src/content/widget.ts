@@ -1,4 +1,5 @@
 import type { DisplayMode, WidgetPosition } from '../shared/types.ts';
+import { detectTheme } from './theme.ts';
 
 export type WidgetStatus = 'idle' | 'translating' | 'done' | 'error';
 
@@ -10,6 +11,7 @@ export interface WidgetState {
   alwaysTranslate: boolean;
   position: WidgetPosition;
   message: string;
+  hidden: boolean;
 }
 
 export interface WidgetCallbacks {
@@ -20,8 +22,9 @@ export interface WidgetCallbacks {
 }
 
 const SVG_NS = 'http://www.w3.org/2000/svg';
-const RING_R = 21;
+const RING_R = 17;
 const RING_C = 2 * Math.PI * RING_R;
+const SIZE = 40;
 
 const CSS = `
 :host { all: initial; }
@@ -31,34 +34,34 @@ const CSS = `
   font-family: -apple-system, BlinkMacSystemFont, "PingFang SC", "Microsoft YaHei", "Noto Sans CJK SC", sans-serif;
   color: #f2f4f7; pointer-events: none;
 }
-.w:hover { pointer-events: auto; }
 .w[data-pos="bottom-left"] { right: auto; left: 20px; align-items: flex-start; }
 .w[data-pos="right-middle"] { bottom: auto; top: 50%; transform: translateY(-50%); flex-direction: row-reverse; }
 .ball {
-  pointer-events: auto; position: relative; width: 48px; height: 48px; border-radius: 50%; padding: 0;
-  border: 1px solid rgba(255, 255, 255, .14); background: rgba(20, 22, 26, .72);
+  pointer-events: auto; position: relative; width: ${SIZE}px; height: ${SIZE}px; border-radius: 50%; padding: 0;
+  border: 1px solid rgba(0, 0, 0, .08); background: rgba(255, 255, 255, .9);
   -webkit-backdrop-filter: blur(12px); backdrop-filter: blur(12px);
-  box-shadow: 0 6px 20px rgba(0, 0, 0, .18); color: #fff; cursor: pointer;
-  opacity: .78; display: grid; place-items: center;
+  box-shadow: 0 6px 20px rgba(0, 0, 0, .16); cursor: pointer;
+  opacity: .55; display: grid; place-items: center;
   transition: opacity .16s ease, transform .16s cubic-bezier(.2, .8, .2, 1);
 }
-.ball:hover, .ball:focus-visible { opacity: 1; transform: scale(1.06); outline: none; }
-.glyph { font-size: 18px; font-weight: 600; line-height: 1; }
-.count { position: absolute; font-size: 10px; font-weight: 600; letter-spacing: -.02em; display: none; }
-.ring { position: absolute; inset: 0; width: 48px; height: 48px; transform: rotate(-90deg); }
+.ball:hover, .ball:focus-visible { opacity: 1; transform: scale(1.08); outline: none; }
+.logo { width: 26px; height: 26px; display: block; pointer-events: none; }
+.w[data-status="translating"] .logo { opacity: .35; }
+.count { position: absolute; font-size: 9px; font-weight: 700; color: #1f2329; letter-spacing: -.02em; display: none; }
+.w[data-theme="dark"] .count { color: #e3e5e8; }
+.ring { position: absolute; inset: 0; width: ${SIZE}px; height: ${SIZE}px; transform: rotate(-90deg); }
 .ring circle { fill: none; stroke-width: 2.5; }
-.ring .track { stroke: rgba(255, 255, 255, .12); }
-.ring .prog { stroke: #7aa2f7; stroke-linecap: round; transition: stroke-dashoffset .3s ease; }
-.dot { position: absolute; top: 4px; right: 4px; width: 8px; height: 8px; border-radius: 50%; background: #4cc38a; display: none; }
+.ring .track { stroke: rgba(59, 111, 212, .14); }
+.ring .prog { stroke: #3b6fd4; stroke-linecap: round; transition: stroke-dashoffset .3s ease; }
+.dot { position: absolute; top: 2px; right: 2px; width: 8px; height: 8px; border-radius: 50%; background: #4cc38a; display: none; }
 .w[data-status="done"] .dot { display: block; }
 .w[data-status="error"] .dot { background: #ff6b6b; display: block; }
-.w[data-status="translating"] .glyph { display: none; }
 .w[data-status="translating"] .count { display: block; }
 .card {
   pointer-events: none; opacity: 0; transform: translateY(6px);
   transition: opacity .18s ease, transform .18s ease;
   width: 196px; padding: 12px; border-radius: 14px;
-  background: rgba(20, 22, 26, .86); border: 1px solid rgba(255, 255, 255, .1);
+  background: rgba(27, 31, 38, .92); border: 1px solid rgba(255, 255, 255, .1);
   -webkit-backdrop-filter: blur(14px); backdrop-filter: blur(14px);
   box-shadow: 0 10px 30px rgba(0, 0, 0, .24);
   display: flex; flex-direction: column; gap: 10px;
@@ -76,6 +79,7 @@ const CSS = `
 .link:hover { text-decoration: underline; }
 .msg { font-size: 12px; color: #ffb4ab; display: none; }
 .w[data-status="error"] .msg { display: block; }
+.w[data-hidden="true"] { display: none; }
 @media (prefers-reduced-motion: reduce) { .ball, .card { transition: none; } }
 @media print { .w { display: none; } }
 `;
@@ -90,10 +94,12 @@ export class Widget {
     alwaysTranslate: false,
     position: 'bottom-right',
     message: '',
+    hidden: false,
   };
+  private doc: Document;
+  private cb: WidgetCallbacks;
   private wrap: HTMLDivElement;
   private ball: HTMLButtonElement;
-  private glyph: HTMLSpanElement;
   private count: HTMLSpanElement;
   private prog: SVGCircleElement;
   private primary: HTMLButtonElement;
@@ -101,14 +107,12 @@ export class Widget {
   private always: HTMLInputElement;
   private msg: HTMLSpanElement;
 
-  private doc: Document;
-  private cb: WidgetCallbacks;
-
   constructor(doc: Document, cb: WidgetCallbacks) {
     this.doc = doc;
     this.cb = cb;
     this.host = doc.createElement('div');
     this.host.id = 'bt-widget-host';
+    this.host.style.pointerEvents = 'none';
     const root = this.host.attachShadow({ mode: 'open' });
     const style = doc.createElement('style');
     style.textContent = CSS;
@@ -153,7 +157,6 @@ export class Widget {
 
     this.msg = doc.createElement('span');
     this.msg.className = 'msg';
-
     card.append(this.primary, seg, check, link, this.msg);
 
     this.ball = doc.createElement('button');
@@ -163,30 +166,38 @@ export class Widget {
 
     const ring = doc.createElementNS(SVG_NS, 'svg');
     ring.setAttribute('class', 'ring');
-    ring.setAttribute('viewBox', '0 0 48 48');
+    ring.setAttribute('viewBox', `0 0 ${SIZE} ${SIZE}`);
     const track = doc.createElementNS(SVG_NS, 'circle');
     track.setAttribute('class', 'track');
-    track.setAttribute('cx', '24');
-    track.setAttribute('cy', '24');
+    track.setAttribute('cx', String(SIZE / 2));
+    track.setAttribute('cy', String(SIZE / 2));
     track.setAttribute('r', String(RING_R));
     this.prog = doc.createElementNS(SVG_NS, 'circle');
     this.prog.setAttribute('class', 'prog');
-    this.prog.setAttribute('cx', '24');
-    this.prog.setAttribute('cy', '24');
+    this.prog.setAttribute('cx', String(SIZE / 2));
+    this.prog.setAttribute('cy', String(SIZE / 2));
     this.prog.setAttribute('r', String(RING_R));
     ring.append(track, this.prog);
 
-    this.glyph = doc.createElement('span');
-    this.glyph.className = 'glyph';
+    const logo = doc.createElement('img');
+    logo.className = 'logo';
+    logo.alt = '';
+    try {
+      logo.src = chrome.runtime.getURL('icons/icon-48.png');
+    } catch {
+      // 扩展上下文失效时保持空图
+    }
     this.count = doc.createElement('span');
     this.count.className = 'count';
     const dot = doc.createElement('span');
     dot.className = 'dot';
-    this.ball.append(ring, this.glyph, this.count, dot);
+    this.ball.append(ring, logo, this.count, dot);
 
     this.wrap.append(card, this.ball);
     root.appendChild(this.wrap);
     doc.documentElement.appendChild(this.host);
+    this.wrap.dataset.theme = detectTheme(doc.body);
+    this.avoidOverlap();
     this.render();
   }
 
@@ -199,14 +210,30 @@ export class Widget {
     this.host.remove();
   }
 
+  /** 右下角如果压着站点的固定按钮（客服、回到顶部等），把悬浮钮抬到它上方。 */
+  private avoidOverlap(): void {
+    const win = this.doc.defaultView;
+    if (!win || !this.doc.body || typeof this.doc.elementsFromPoint !== 'function') return;
+    const x = win.innerWidth - 20 - SIZE / 2;
+    const y = win.innerHeight - 24 - SIZE / 2;
+    for (const el of this.doc.elementsFromPoint(x, y)) {
+      if (el === this.host || this.host.contains(el)) continue;
+      if (win.getComputedStyle(el).position !== 'fixed') continue;
+      const rect = el.getBoundingClientRect();
+      if (rect.height <= 0 || rect.height > 400) continue;
+      this.wrap.style.bottom = `${Math.round(win.innerHeight - rect.top + 12)}px`;
+      return;
+    }
+  }
+
   private render(): void {
     const s = this.state;
     const translated = s.status === 'translating' || s.status === 'done';
     this.wrap.dataset.status = s.status;
+    this.wrap.dataset.hidden = String(s.hidden);
     this.wrap.dataset.pos = s.position;
     this.primary.textContent = translated ? '显示原文' : '翻译本页';
     this.ball.setAttribute('aria-label', translated ? '显示原文' : '翻译本页');
-    this.glyph.textContent = s.status === 'done' ? '✓' : '译';
     this.count.textContent = `${s.done}/${s.total}`;
     const progress = s.total > 0 ? Math.min(1, s.done / s.total) : 0;
     this.prog.style.strokeDasharray = String(RING_C);

@@ -3,6 +3,7 @@ import type { AddressInfo } from 'node:net';
 
 export interface MockServer {
   baseUrl: string;
+  tavilyBaseUrl: string;
   readonly requests: number;
   setMode(mode: 'ok' | 'unauthorized'): void;
   close(): Promise<void>;
@@ -36,26 +37,41 @@ export async function startMockServer(): Promise<MockServer> {
     req.on('data', (c: Buffer) => chunks.push(c));
     req.on('end', () => {
       res.setHeader('Content-Type', 'application/json');
-      if (req.method === 'GET' && req.url === '/v1/models') {
+      const url = req.url ?? '';
+      const body = chunks.length ? (JSON.parse(Buffer.concat(chunks).toString('utf8')) as Record<string, unknown>) : {};
+      if (req.method === 'GET' && url === '/v1/models') {
         res.end(JSON.stringify({ data: [{ id: 'MiniMax-M3.1-Flash' }, { id: 'MiniMax-M3' }] }));
         return;
       }
-      if (req.method === 'POST' && req.url === '/v1/chat/completions') {
+      if (req.method === 'POST' && url === '/tavily/search') {
+        res.end(JSON.stringify({ results: [{ title: '来源一', url: 'https://example.com/s1', content: '检索到的正文片段' }] }));
+        return;
+      }
+      if (req.method === 'POST' && (url === '/v1/messages' || url === '/v1/chat/completions')) {
         state.requests++;
         if (state.mode === 'unauthorized') {
           res.statusCode = 401;
-          res.end(JSON.stringify({ error: 'unauthorized' }));
+          res.end(JSON.stringify({ error: { type: 'authentication_error', message: 'unauthorized' } }));
           return;
         }
-        const body = JSON.parse(Buffer.concat(chunks).toString('utf8')) as { messages: Array<{ content: string }> };
-        const texts = JSON.parse(body.messages[1]!.content) as string[];
+        const anthropic = url === '/v1/messages';
+        const system = anthropic ? String(body.system ?? '') : String((body.messages as Array<{ content: string }>)[0]?.content ?? '');
+        const userText = anthropic
+          ? String((body.messages as Array<{ content: string }>)[0]?.content ?? '')
+          : String((body.messages as Array<{ content: string }>)[1]?.content ?? '');
+        let text: string;
+        if (system.includes('查询词')) text = JSON.stringify(['核对查询词']);
+        else if (system.includes('解读成一个 JSON 对象')) {
+          text = JSON.stringify({ one: '这是一段测试结论', terms: ['术语一：解释'], background: '测试背景', procurement: '测试启示', questions: ['追问一？', '追问二？'] });
+        } else if (system.includes('网页阅读助手')) text = '这是测试回答 [1]';
+        else text = JSON.stringify((JSON.parse(userText) as string[]).map(translate));
+        const usage = anthropic ? { input_tokens: 10, output_tokens: 10 } : { prompt_tokens: 10, completion_tokens: 10 };
         res.end(
-          JSON.stringify({
-            id: 'mock',
-            choices: [{ index: 0, message: { role: 'assistant', content: JSON.stringify(texts.map(translate)) }, finish_reason: 'stop' }],
-            usage: { prompt_tokens: 10, completion_tokens: 10 },
-            base_resp: { status_code: 0, status_msg: 'success' },
-          }),
+          JSON.stringify(
+            anthropic
+              ? { content: [{ type: 'text', text }], usage, base_resp: { status_code: 0 } }
+              : { choices: [{ message: { content: text } }], usage, base_resp: { status_code: 0 } },
+          ),
         );
         return;
       }
@@ -65,8 +81,10 @@ export async function startMockServer(): Promise<MockServer> {
   });
   await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
   const { port } = server.address() as AddressInfo;
+  const base = `http://127.0.0.1:${port}`;
   return {
-    baseUrl: `http://127.0.0.1:${port}/v1`,
+    baseUrl: base + '/v1',
+    tavilyBaseUrl: base + '/tavily',
     get requests() {
       return state.requests;
     },

@@ -31,7 +31,7 @@ test('点击圆钮与主按钮都触发 onToggle', () => {
   assert.equal(calls.toggle, 2);
 });
 
-test('状态：翻译中显示进度，完成显示对勾且主按钮变「显示原文」', () => {
+test('状态：翻译中显示进度，完成后主按钮变「显示原文」并出现绿点', () => {
   const { widget, q } = setup();
   assert.equal(q('.w').getAttribute('data-status'), 'idle');
   assert.equal(q('.btn.primary').textContent, '翻译本页');
@@ -39,8 +39,9 @@ test('状态：翻译中显示进度，完成显示对勾且主按钮变「显�
   assert.equal(q('.w').getAttribute('data-status'), 'translating');
   assert.equal(q('.count').textContent, '3/10');
   widget.update({ status: 'done' });
-  assert.equal(q('.glyph').textContent, '✓');
+  assert.equal(q('.w').getAttribute('data-status'), 'done');
   assert.equal(q('.btn.primary').textContent, '显示原文');
+  assert.ok(q('.logo'));
 });
 
 test('模式按钮触发 onModeChange 并高亮当前模式', () => {

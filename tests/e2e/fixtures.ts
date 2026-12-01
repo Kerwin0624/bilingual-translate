@@ -19,11 +19,11 @@ export const test = base.extend<{ context: BrowserContext; sw: Worker; extId: st
     });
     let [sw] = context.serviceWorkers();
     if (!sw) sw = await context.waitForEvent('serviceworker');
-    await sw.evaluate(async (baseUrl: string) => {
+    await sw.evaluate(async (cfg: { baseUrl: string; tavilyBaseUrl: string }) => {
       await chrome.storage.local.set({
         settings: {
           profiles: [
-            { id: 'p1', label: 'test', protocol: 'openai', baseUrl, apiKey: 'test-key', model: 'MiniMax-M3.1-Flash', reasoningEffort: 'max' },
+            { id: 'p1', label: 'test', protocol: 'anthropic', baseUrl: cfg.baseUrl, apiKey: 'test-key', model: 'MiniMax-M3.1-Flash', reasoningEffort: 'max' },
           ],
           activeProfileId: 'p1',
           displayMode: 'bilingual',
@@ -31,9 +31,11 @@ export const test = base.extend<{ context: BrowserContext; sw: Worker; extId: st
           disabledHosts: [],
           widgetPosition: 'bottom-right',
           concurrency: 8,
+          tavilyKey: 'tvly-test',
+          tavilyBaseUrl: cfg.tavilyBaseUrl,
         },
       });
-    }, mock.baseUrl);
+    }, { baseUrl: mock.baseUrl, tavilyBaseUrl: mock.tavilyBaseUrl });
     await use(context);
     await context.close();
   },

@@ -53,7 +53,7 @@ function makeQueue(): TaskQueue & { rateLimitCalls: number } {
 }
 
 function makeDeps(profile: Partial<ApiProfile>, fetchMock: FetchMock) {
-  const p: ApiProfile = { ...defaultProfile(), apiKey: 'k', ...profile };
+  const p: ApiProfile = { ...defaultProfile(), apiKey: 'k', protocol: 'openai', baseUrl: 'https://api.minimaxi.com/v1', ...profile };
   const settings: Settings = { ...DEFAULT_SETTINGS, profiles: [p], activeProfileId: p.id };
   return {
     fetch: ((url: string, init: RequestInit) => fetchMock(url, init)) as unknown as typeof fetch,

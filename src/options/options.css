@@ -29,3 +29,10 @@ button.small { height: 28px; padding: 0 10px; font-size: 12px; }
 .stats { display: grid; grid-template-columns: repeat(4, 1fr); gap: 12px; margin: 0 0 14px; }
 .stats dt { color: var(--muted); font-size: 12px; }
 .stats dd { margin: 2px 0 0; font-size: 18px; font-weight: 600; }
+
+.feat { display: grid; grid-template-columns: 64px 1fr 170px 110px; gap: 10px; align-items: center; padding: 10px 0; border-bottom: 1px solid var(--line); }
+.feat:last-of-type { border-bottom: 0; }
+.feat .name { font-weight: 600; }
+.feat .hint { grid-column: 2 / -1; color: var(--muted); font-size: 12px; margin-top: -4px; }
+.switch { display: inline-flex; align-items: center; gap: 6px; font-size: 12px; color: var(--muted); cursor: pointer; user-select: none; }
+.switch input { accent-color: var(--accent); }

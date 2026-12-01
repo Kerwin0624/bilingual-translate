@@ -20,10 +20,7 @@
           <button id="addProfile" type="button" class="ghost">添加配置</button>
           <button id="removeProfile" type="button" class="ghost danger">删除当前配置</button>
         </div>
-        <label class="field">
-          <span>名称</span>
-          <input id="label" type="text" placeholder="例如：MiniMax 个人" />
-        </label>
+        <label class="field"><span>名称</span><input id="label" type="text" placeholder="例如：MiniMax 个人" /></label>
         <label class="field">
           <span>协议</span>
           <select id="protocol">
@@ -32,15 +29,8 @@
           </select>
           <small>MiniMax、DeepSeek、Kimi、智谱、通义、OpenRouter、Ollama、vLLM 走 OpenAI 兼容；Claude 官方与 MiniMax 的 Anthropic 端点走 Anthropic。选错协议会 401 或 404。</small>
         </label>
-        <label class="field">
-          <span>厂商预设</span>
-          <select id="preset"></select>
-          <small>选一个预设会自动填好协议与基址，也可以直接手填。</small>
-        </label>
-        <label class="field">
-          <span>基址</span>
-          <input id="baseUrl" type="url" spellcheck="false" />
-        </label>
+        <label class="field"><span>厂商预设</span><select id="preset"></select><small>选一个预设会自动填好协议与基址，也可以直接手填。</small></label>
+        <label class="field"><span>基址</span><input id="baseUrl" type="url" spellcheck="false" /></label>
         <label class="field">
           <span>API Key</span>
           <div class="row">
@@ -48,25 +38,6 @@
             <button id="toggleKey" type="button" class="ghost">显示</button>
           </div>
           <small>只保存在本机浏览器里，只发往上面填写的基址。Chrome 不加密扩展存储，同机其他扩展理论上可读。</small>
-        </label>
-        <label class="field">
-          <span>模型</span>
-          <div class="row">
-            <input id="model" type="text" list="models" spellcheck="false" />
-            <button id="loadModels" type="button" class="ghost">拉取列表</button>
-          </div>
-          <datalist id="models"></datalist>
-          <small id="modelHint"></small>
-        </label>
-        <label class="field">
-          <span>思考强度</span>
-          <select id="reasoningEffort"></select>
-          <small id="effortHint"></small>
-        </label>
-        <label class="field">
-          <span>并发数</span>
-          <input id="concurrency" type="number" min="1" max="16" step="1" />
-          <small>同时发出的翻译请求数（1–16）。账号被限流时自动减半，20 秒后恢复。</small>
         </label>
         <div class="row">
           <button id="save" type="button" class="primary">保存</button>
@@ -76,34 +47,60 @@
       </section>
 
       <section class="card">
-        <h2>显示</h2>
+        <h2>功能与模型</h2>
+        <div class="row">
+          <button id="syncModels" type="button" class="ghost">同步官方模型列表</button>
+          <span id="syncStatus" class="status"></span>
+        </div>
+        <small style="display:block;margin:6px 0 10px">调用当前配置的 <code>GET {基址}/models</code>，结果缓存到本机；三个功能的模型下拉共用这份列表，也可以手动输入。</small>
+        <datalist id="models"></datalist>
+        <div class="feat">
+          <span class="name">翻译</span>
+          <input id="modelTranslate" type="text" list="models" spellcheck="false" />
+          <select id="effortTranslate"></select>
+          <span></span>
+          <span class="hint">页面双语对照，按视口逐步翻译。</span>
+        </div>
+        <div class="feat">
+          <span class="name">追问</span>
+          <input id="modelAsk" type="text" list="models" spellcheck="false" />
+          <select id="effortAsk"></select>
+          <label class="switch"><input id="webAsk" type="checkbox" /> 联网核对</label>
+          <span class="hint">选中文字后浮出的工具条 → 右侧抽屉，多轮对话。默认快速档。</span>
+        </div>
+        <div class="feat">
+          <span class="name">深读</span>
+          <input id="modelDeep" type="text" list="models" spellcheck="false" />
+          <select id="effortDeep"></select>
+          <label class="switch"><input id="webDeep" type="checkbox" /> 联网核对</label>
+          <span class="hint">译文块右上角「深读」→ 段落下方结构化卡片。默认最高档。</span>
+        </div>
+      </section>
+
+      <section class="card">
+        <h2>联网核对</h2>
         <label class="field">
-          <span>默认显示模式</span>
-          <select id="displayMode">
-            <option value="bilingual">双语对照</option>
-            <option value="translation-only">仅译文</option>
-          </select>
-        </label>
-        <label class="field">
-          <span>悬浮窗位置</span>
-          <select id="widgetPosition">
-            <option value="bottom-right">右下</option>
-            <option value="bottom-left">左下</option>
-            <option value="right-middle">右侧居中</option>
-          </select>
+          <span>Tavily API Key</span>
+          <div class="row">
+            <input id="tavilyKey" type="password" autocomplete="off" spellcheck="false" placeholder="tvly-..." />
+            <button id="testTavily" type="button" class="ghost">测试搜索</button>
+            <span id="tavilyStatus" class="status"></span>
+          </div>
+          <small>免费 Key 在 app.tavily.com 注册，每月 1,000 credits、无需信用卡；基础搜索 1 credit/次。每次联网核对 = 1 次搜索 + 2 次模型调用。</small>
         </label>
       </section>
 
       <section class="card">
+        <h2>显示</h2>
+        <label class="field"><span>默认显示模式</span><select id="displayMode"><option value="bilingual">双语对照</option><option value="translation-only">仅译文</option></select></label>
+        <label class="field"><span>悬浮窗位置</span><select id="widgetPosition"><option value="bottom-right">右下</option><option value="bottom-left">左下</option><option value="right-middle">右侧居中</option></select></label>
+        <label class="field"><span>并发数</span><input id="concurrency" type="number" min="1" max="16" step="1" /><small>同时发出的翻译请求数（1–16）。账号被限流时自动减半，20 秒后恢复。</small></label>
+      </section>
+
+      <section class="card">
         <h2>网站名单</h2>
-        <div class="field">
-          <span>总是自动翻译</span>
-          <ul id="alwaysList" class="list"></ul>
-        </div>
-        <div class="field">
-          <span>不显示悬浮窗</span>
-          <ul id="disabledList" class="list"></ul>
-        </div>
+        <div class="field"><span>总是自动翻译</span><ul id="alwaysList" class="list"></ul></div>
+        <div class="field"><span>不显示悬浮窗</span><ul id="disabledList" class="list"></ul></div>
       </section>
 
       <section class="card">

@@ -1,0 +1,24 @@
+{
+  "requests": [
+    {
+      "prompt": "App icon for a bilingual translation tool. A frosted glass circle button with a soft drop shadow, centered, on a plain very light gray background. Inside the circle: the single Chinese character 译 in a refined, slightly rounded sans-serif, deep blue, with a thin lighter-blue ring around the circle. Clean, premium, high contrast, legible at very small sizes. No other text, no extra decorations. Flat vector style with subtle depth.",
+      "aspect_ratio": "1:1",
+      "output_file": "icon-a-yi"
+    },
+    {
+      "prompt": "App icon for a bilingual translation tool. A rounded-square squircle icon with a smooth blue-to-indigo gradient, centered on a plain white background. Inside: a bold white Latin letter A on the left and the Chinese character 文 on the right, tightly paired at the same visual weight, with one small four-point sparkle above them. Flat vector, crisp edges, generous margin around the mark, legible at 16 pixels. No other text.",
+      "aspect_ratio": "1:1",
+      "output_file": "icon-b-a-wen"
+    },
+    {
+      "prompt": "App icon for a bilingual page translation tool. A squircle icon with a soft teal-to-blue gradient, centered on a plain white background. Inside: two short horizontal text lines stacked vertically, the top line made of simple Latin-letter-like strokes and the bottom line made of simple Chinese-character-like strokes, with a small downward arrow between them. Minimal, geometric, flat vector, strong silhouette, legible at 16 pixels, no readable words.",
+      "aspect_ratio": "1:1",
+      "output_file": "icon-c-lines"
+    },
+    {
+      "prompt": "App icon for a bilingual translation tool, premium 3D style. A glossy translucent glass speech bubble with soft studio lighting and gentle reflections, centered on a plain very light gray background. Embossed inside the bubble: a Latin letter A and the Chinese character 文 side by side, in white with subtle depth. Soft shadow underneath. High contrast, clean silhouette, legible at small sizes. No other text.",
+      "aspect_ratio": "1:1",
+      "output_file": "icon-d-glass"
+    }
+  ]
+}

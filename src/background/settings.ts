@@ -1,5 +1,5 @@
-import { DEFAULT_SETTINGS, defaultProfile } from '../shared/constants.ts';
-import type { ApiProfile, PublicSettings, ReasoningEffort, Settings } from '../shared/types.ts';
+import { DEFAULT_FEATURES, DEFAULT_SETTINGS, DEFAULT_TAVILY_BASE_URL, defaultProfile } from '../shared/constants.ts';
+import type { ApiProfile, FeatureModel, PublicSettings, ReasoningEffort, Settings } from '../shared/types.ts';
 
 const KEY = 'settings';
 
@@ -14,11 +14,11 @@ function migrate(raw: (Partial<Settings> & LegacySettings) | undefined): Setting
   const merged: Settings = { ...DEFAULT_SETTINGS, ...(raw ?? {}) };
   // 存量设置里没有 profiles 字段（单 Key 时代）才迁移
   if (!Array.isArray(raw?.profiles) || !raw.profiles.length) {
-    // 旧版单 Key 设置迁移成一套配置
     const base = defaultProfile();
     merged.profiles = [
       {
         ...base,
+        protocol: raw?.baseUrl && /\/anthropic\/?$/.test(raw.baseUrl) ? 'anthropic' : base.protocol,
         baseUrl: raw?.baseUrl ?? base.baseUrl,
         apiKey: raw?.apiKey ?? '',
         model: raw?.model ?? base.model,
@@ -27,6 +27,18 @@ function migrate(raw: (Partial<Settings> & LegacySettings) | undefined): Setting
     ];
   }
   if (!merged.profiles.some((p) => p.id === merged.activeProfileId)) merged.activeProfileId = merged.profiles[0]!.id;
+  const profile = activeProfile(merged);
+  if (!raw?.features) {
+    // 三套功能模型从当前配置的模型与思考强度起步
+    const base: FeatureModel = { model: profile.model, reasoningEffort: profile.reasoningEffort, web: false };
+    merged.features = {
+      translate: { ...base },
+      ask: { ...base, web: true },
+      deep: { ...base, reasoningEffort: 'max', web: true },
+    };
+  }
+  merged.features = { ...DEFAULT_FEATURES, ...merged.features };
+  if (typeof merged.tavilyBaseUrl !== 'string' || !merged.tavilyBaseUrl) merged.tavilyBaseUrl = DEFAULT_TAVILY_BASE_URL;
   return merged;
 }
 
@@ -50,6 +62,8 @@ export async function getPublicSettings(): Promise<PublicSettings> {
     concurrency: settings.concurrency,
     hasApiKey: profile.apiKey.trim().length > 0,
     activeProfile: { label: profile.label, protocol: profile.protocol, model: profile.model },
+    features: settings.features,
+    hasTavilyKey: settings.tavilyKey.trim().length > 0,
   };
 }
 

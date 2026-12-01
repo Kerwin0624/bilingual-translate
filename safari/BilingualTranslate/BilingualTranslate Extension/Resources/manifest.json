@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "双语对照翻译",
-  "version": "0.7.0",
+  "version": "0.8.0",
   "description": "把外文网页翻译成中文，原文与译文上下对照。",
   "permissions": [
     "storage",
@@ -10,7 +10,8 @@
   "host_permissions": [
     "https://api.minimaxi.com/*",
     "https://api.minimax.cn/*",
-    "https://api.minimax.io/*"
+    "https://api.minimax.io/*",
+    "https://api.tavily.com/*"
   ],
   "optional_host_permissions": [
     "https://*/*",
@@ -48,5 +49,15 @@
     "48": "icons/icon-48.png",
     "128": "icons/icon-128.png"
   },
-  "options_page": "options.html"
+  "options_page": "options.html",
+  "web_accessible_resources": [
+    {
+      "resources": [
+        "icons/*"
+      ],
+      "matches": [
+        "<all_urls>"
+      ]
+    }
+  ]
 }

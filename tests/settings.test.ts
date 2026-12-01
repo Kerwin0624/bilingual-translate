@@ -8,8 +8,8 @@ test('默认值：一套 MiniMax 配置、M3.1-Flash、中等思考、并发 8',
   const s = await getSettings();
   assert.equal(s.profiles.length, 1);
   const p = activeProfile(s);
-  assert.equal(p.protocol, 'openai');
-  assert.equal(p.baseUrl, 'https://api.minimaxi.com/v1');
+  assert.equal(p.protocol, 'anthropic');
+  assert.equal(p.baseUrl, 'https://api.minimaxi.com/anthropic');
   assert.equal(p.model, 'MiniMax-M3.1-Flash');
   assert.equal(p.reasoningEffort, 'medium');
   assert.equal(s.concurrency, 8);

@@ -1,0 +1,24 @@
+{
+  "requests": [
+    {
+      "prompt": "App icon for a bilingual reading tool. A squircle with a deep indigo-to-blue gradient, centered on a plain white background. Inside: two stacked rounded rectangles, the top one a solid white bar, the bottom one an empty box drawn with a white dashed outline containing a shorter solid white bar. Minimal, geometric, flat vector, absolutely no text and no letters, strong silhouette, legible at 16 pixels.",
+      "aspect_ratio": "1:1",
+      "output_file": "icon-e-dashed-box"
+    },
+    {
+      "prompt": "App icon for a translation tool. Two overlapping rounded speech bubbles, one opaque white and one translucent sky blue, offset diagonally so both are clearly visible, each containing three small dots; soft layered shadows; centered on a plain very light gray background. Glossy premium finish with gentle depth, no text, no letters, legible at small sizes.",
+      "aspect_ratio": "1:1",
+      "output_file": "icon-f-echo-bubbles"
+    },
+    {
+      "prompt": "App icon for a bilingual reading tool with premium paper texture. An open book seen from above, centered on a plain light background; the left page shows neat horizontal lines, the right page shows neat rows of small square blocks; a thin blue ribbon bookmark; warm paper grain, soft shadow, calm and refined, no readable text, no letters.",
+      "aspect_ratio": "1:1",
+      "output_file": "icon-i-open-book"
+    },
+    {
+      "prompt": "App icon for a translation tool with premium texture. A traditional Chinese red seal stamp, rounded square, centered on a warm off-white paper background; carved in white inside the seal is the single character 文 in a bold, simple, modern style; subtle ink texture and paper grain, soft shadow. No other text anywhere.",
+      "aspect_ratio": "1:1",
+      "output_file": "icon-h-seal"
+    }
+  ]
+}

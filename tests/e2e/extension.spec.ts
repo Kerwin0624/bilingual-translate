@@ -111,6 +111,38 @@ test('切换仅译文模式后原文隐藏，切回双语后恢复', async ({ co
   await expect(page.locator('h1')).toBeVisible();
 });
 
+test('深读：点译文块上的「深读」出现结构化卡片', async ({ context }) => {
+  const page = await openArticle(context);
+  await page.locator(ball).click();
+  await expect(page.locator('h1 + .bt-trans .bt-content')).toContainText('NVIDIA 宣布');
+  await page.locator('h1 + .bt-trans .bt-deep-chip').click();
+  await expect(page.locator('.bt-deep-card[data-bt-state="done"]')).toContainText('这是一段测试结论');
+  await expect(page.locator('.bt-deep-card')).toContainText('测试启示');
+});
+
+test('追问：选中文字 → 工具条 → 抽屉里 Tab 接受预填并得到带来源的回答', async ({ context }) => {
+  const page = await openArticle(context);
+  await page.locator(ball).click();
+  await expect(page.locator('h1 + .bt-trans .bt-content')).toContainText('NVIDIA 宣布');
+  await page.locator('p').nth(1).scrollIntoViewIfNeeded();
+  await page.waitForTimeout(400);
+  await page.evaluate(() => {
+    const p = document.querySelectorAll('p')[1]!;
+    const range = document.createRange();
+    range.selectNodeContents(p);
+    const sel = window.getSelection()!;
+    sel.removeAllRanges();
+    sel.addRange(range);
+    p.dispatchEvent(new MouseEvent('mouseup', { bubbles: true }));
+  });
+  await page.locator('#bt-select-host button', { hasText: '追问' }).click();
+  await expect(page.locator('#bt-drawer-host .panel.open')).toBeVisible();
+  await page.locator('#bt-drawer-host textarea').press('Tab');
+  await page.locator('#bt-drawer-host .send').click();
+  await expect(page.locator('#bt-drawer-host .msg.a')).toContainText('这是测试回答');
+  await expect(page.locator('#bt-drawer-host .sources a')).toHaveCount(1);
+});
+
 test('Key 无效时给出明确提示', async ({ context, mock }) => {
   mock.setMode('unauthorized');
   const page = await openArticle(context);

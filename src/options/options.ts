@@ -1,10 +1,17 @@
 import { DEFAULT_SETTINGS, LIMITS, PROVIDER_PRESETS, defaultProfile } from '../shared/constants.ts';
-import type { ApiProfile, ApiProtocol, DisplayMode, ReasoningEffort, Settings, WidgetPosition } from '../shared/types.ts';
+import type { ApiProfile, ApiProtocol, DisplayMode, FeatureKey, FeatureModel, ReasoningEffort, Settings, WidgetPosition } from '../shared/types.ts';
 
 const $ = <T extends HTMLElement>(id: string): T => document.getElementById(id) as T;
 
 let profiles: ApiProfile[] = [defaultProfile()];
 let activeId = 'p1';
+let features: Record<FeatureKey, FeatureModel> = DEFAULT_SETTINGS.features;
+
+const FEATURE_IDS: Record<FeatureKey, { model: string; effort: string; web?: string }> = {
+  translate: { model: 'modelTranslate', effort: 'effortTranslate' },
+  ask: { model: 'modelAsk', effort: 'effortAsk', web: 'webAsk' },
+  deep: { model: 'modelDeep', effort: 'effortDeep', web: 'webDeep' },
+};
 
 function current(): ApiProfile {
   return profiles.find((p) => p.id === activeId) ?? profiles[0]!;
@@ -64,8 +71,8 @@ function fillModels(models: string[]): void {
   }
 }
 
-function fillEfforts(model: string, value: ReasoningEffort): void {
-  const select = $<HTMLSelectElement>('reasoningEffort');
+function fillEffort(selectId: string, model: string, value: ReasoningEffort): void {
+  const select = $<HTMLSelectElement>(selectId);
   const options = effortOptions(model);
   select.textContent = '';
   for (const [v, label] of options) {
@@ -75,11 +82,6 @@ function fillEfforts(model: string, value: ReasoningEffort): void {
     select.appendChild(opt);
   }
   select.value = options.some(([v]) => v === value) ? value : options[0]![0];
-  $('effortHint').textContent = /m3\.1/i.test(model)
-    ? '该模型强制思考，只能调档位；档位越高越慢、思考 token 越多。'
-    : /(^|[-_])m3$/i.test(model)
-      ? '该模型只支持关闭或自适应。'
-      : '该模型不支持思考参数，此项对它无效。';
 }
 
 function presetFor(baseUrl: string) {
@@ -88,17 +90,14 @@ function presetFor(baseUrl: string) {
 
 function readFormIntoProfile(): ApiProfile {
   const p = current();
-  const model = $<HTMLInputElement>('model').value.trim() || defaultProfile().model;
-  const efforts = effortOptions(model);
-  const selected = $<HTMLSelectElement>('reasoningEffort').value as ReasoningEffort;
   return {
     ...p,
     label: $<HTMLInputElement>('label').value.trim() || p.label,
     protocol: $<HTMLSelectElement>('protocol').value as ApiProtocol,
     baseUrl: $<HTMLInputElement>('baseUrl').value.trim().replace(/\/+$/, ''),
     apiKey: $<HTMLInputElement>('apiKey').value.trim(),
-    model,
-    reasoningEffort: efforts.some(([v]) => v === selected) ? selected : efforts[0]![0],
+    model: p.model,
+    reasoningEffort: p.reasoningEffort,
   };
 }
 
@@ -113,12 +112,34 @@ function loadProfileToForm(): void {
   $<HTMLSelectElement>('protocol').value = p.protocol;
   $<HTMLInputElement>('baseUrl').value = p.baseUrl;
   $<HTMLInputElement>('apiKey').value = p.apiKey;
-  $<HTMLInputElement>('model').value = p.model;
-  fillEfforts(p.model, p.reasoningEffort);
-  fillModels(presetFor(p.baseUrl)?.models ?? []);
   $<HTMLInputElement>('apiKey').type = 'password';
   $('toggleKey').textContent = '显示';
-  $('modelHint').textContent = '';
+}
+
+function readFeatures(): Record<FeatureKey, FeatureModel> {
+  const out = {} as Record<FeatureKey, FeatureModel>;
+  for (const key of ['translate', 'ask', 'deep'] as const) {
+    const ids = FEATURE_IDS[key];
+    const model = $<HTMLInputElement>(ids.model).value.trim() || defaultProfile().model;
+    const options = effortOptions(model);
+    const selected = $<HTMLSelectElement>(ids.effort).value as ReasoningEffort;
+    out[key] = {
+      model,
+      reasoningEffort: options.some(([v]) => v === selected) ? selected : options[0]![0],
+      web: ids.web ? $<HTMLInputElement>(ids.web).checked : false,
+    };
+  }
+  return out;
+}
+
+function loadFeatures(): void {
+  for (const key of ['translate', 'ask', 'deep'] as const) {
+    const ids = FEATURE_IDS[key];
+    const f = features[key];
+    $<HTMLInputElement>(ids.model).value = f.model;
+    fillEffort(ids.effort, f.model, f.reasoningEffort);
+    if (ids.web) $<HTMLInputElement>(ids.web).checked = f.web;
+  }
 }
 
 async function ensureHostPermission(baseUrl: string): Promise<boolean> {
@@ -155,12 +176,15 @@ async function save(): Promise<boolean> {
     }
   }
   profiles = profiles.map((p) => (p.id === updated.id ? updated : p));
+  features = readFeatures();
   const settings = await readSettings();
   await chrome.storage.local.set({
     settings: {
       ...settings,
       profiles,
       activeProfileId: activeId,
+      features,
+      tavilyKey: $<HTMLInputElement>('tavilyKey').value.trim(),
       displayMode: $<HTMLSelectElement>('displayMode').value as DisplayMode,
       widgetPosition: $<HTMLSelectElement>('widgetPosition').value as WidgetPosition,
       concurrency: Math.min(
@@ -172,21 +196,22 @@ async function save(): Promise<boolean> {
   return true;
 }
 
-async function loadModels(silent = false): Promise<void> {
-  if (!silent) setStatus('拉取中…');
-  const r = (await chrome.runtime.sendMessage({ type: 'list-models' })) as
-    | { ok: boolean; models: string[]; message: string }
+async function syncModels(silent = false): Promise<void> {
+  const st = $('syncStatus');
+  if (!silent) st.textContent = '同步中…';
+  if (!(await save())) return;
+  const r = (await chrome.runtime.sendMessage({ type: 'sync-models' })) as
+    | { ok: boolean; models: string[]; message: string; syncedAt?: string }
     | undefined;
   if (!r?.ok) {
-    const message = r?.message ?? '后台无响应';
-    $('modelHint').textContent = message;
-    if (!silent) setStatus(message, 'err');
+    st.textContent = r?.message ?? '后台无响应';
+    st.dataset.kind = 'err';
     return;
   }
-  const preset = presetFor(current().baseUrl)?.models ?? [];
-  fillModels([...new Set([...preset, ...r.models])]);
-  $('modelHint').textContent = `${r.message}，点模型输入框即可从下拉里选`;
-  if (!silent) setStatus(r.message, 'ok');
+  fillModels(r.models);
+  const when = r.syncedAt ? new Date(r.syncedAt).toLocaleString('zh-CN', { hour12: false }) : '刚刚';
+  st.textContent = `${r.message} · ${when}`;
+  st.dataset.kind = 'ok';
 }
 
 function renderList(id: string, hosts: string[], onRemove: (host: string) => void): void {
@@ -217,16 +242,12 @@ async function refreshLists(): Promise<void> {
   const s = await readSettings();
   renderList('alwaysList', s.alwaysTranslateHosts, async (host) => {
     const settings = await readSettings();
-    await chrome.storage.local.set({
-      settings: { ...settings, alwaysTranslateHosts: settings.alwaysTranslateHosts.filter((h) => h !== host) },
-    });
+    await chrome.storage.local.set({ settings: { ...settings, alwaysTranslateHosts: settings.alwaysTranslateHosts.filter((h) => h !== host) } });
     await refreshLists();
   });
   renderList('disabledList', s.disabledHosts, async (host) => {
     const settings = await readSettings();
-    await chrome.storage.local.set({
-      settings: { ...settings, disabledHosts: settings.disabledHosts.filter((h) => h !== host) },
-    });
+    await chrome.storage.local.set({ settings: { ...settings, disabledHosts: settings.disabledHosts.filter((h) => h !== host) } });
     await refreshLists();
   });
 }
@@ -246,9 +267,14 @@ async function init(): Promise<void> {
   const s = await readSettings();
   profiles = s.profiles.length ? s.profiles : [defaultProfile()];
   activeId = profiles.some((p) => p.id === s.activeProfileId) ? s.activeProfileId : profiles[0]!.id;
+  features = s.features;
   renderProfileSelect();
   renderPresets();
   loadProfileToForm();
+  loadFeatures();
+  fillModels(s.modelList?.models ?? presetFor(current().baseUrl)?.models ?? []);
+  $('syncStatus').textContent = s.modelList ? `已同步 ${s.modelList.models.length} 个模型 · ${new Date(s.modelList.syncedAt).toLocaleString('zh-CN', { hour12: false })}` : '尚未同步';
+  $<HTMLInputElement>('tavilyKey').value = s.tavilyKey;
   $<HTMLSelectElement>('displayMode').value = s.displayMode;
   $<HTMLSelectElement>('widgetPosition').value = s.widgetPosition;
   $<HTMLInputElement>('concurrency').value = String(s.concurrency);
@@ -260,7 +286,6 @@ async function init(): Promise<void> {
     activeId = $<HTMLSelectElement>('profileSelect').value;
     renderProfileSelect();
     loadProfileToForm();
-    if (current().apiKey.trim()) void loadModels(true);
   });
   $('addProfile').addEventListener('click', () => {
     stashForm();
@@ -287,22 +312,18 @@ async function init(): Promise<void> {
     if (!preset) return;
     $<HTMLSelectElement>('protocol').value = preset.protocol;
     if (preset.baseUrl) $<HTMLInputElement>('baseUrl').value = preset.baseUrl;
-    if (preset.models.length) {
-      $<HTMLInputElement>('model').value = preset.models[0]!;
-      fillEfforts(preset.models[0]!, 'medium');
-    }
-    fillModels(preset.models);
   });
   $('toggleKey').addEventListener('click', () => {
     const input = $<HTMLInputElement>('apiKey');
     input.type = input.type === 'password' ? 'text' : 'password';
     $('toggleKey').textContent = input.type === 'password' ? '显示' : '隐藏';
   });
-  const onModelChange = () => {
-    fillEfforts($<HTMLInputElement>('model').value.trim(), $<HTMLSelectElement>('reasoningEffort').value as ReasoningEffort);
-  };
-  $('model').addEventListener('change', onModelChange);
-  $('model').addEventListener('input', onModelChange);
+  for (const key of ['translate', 'ask', 'deep'] as const) {
+    const ids = FEATURE_IDS[key];
+    const onModel = () => fillEffort(ids.effort, $<HTMLInputElement>(ids.model).value.trim(), $<HTMLSelectElement>(ids.effort).value as ReasoningEffort);
+    $(ids.model).addEventListener('change', onModel);
+    $(ids.model).addEventListener('input', onModel);
+  }
 
   $('save').addEventListener('click', async () => {
     if (await save()) {
@@ -313,16 +334,22 @@ async function init(): Promise<void> {
   $('test').addEventListener('click', async () => {
     if (!(await save())) return;
     setStatus('测试中…');
-    const r = (await chrome.runtime.sendMessage({ type: 'test-connection' })) as
-      | { ok: boolean; message: string; latencyMs: number }
-      | undefined;
+    const r = (await chrome.runtime.sendMessage({ type: 'test-connection' })) as { ok: boolean; message: string; latencyMs: number } | undefined;
     if (!r) {
       setStatus('后台无响应', 'err');
       return;
     }
     setStatus(r.ok ? `${r.message}，${(r.latencyMs / 1000).toFixed(1)} 秒` : r.message, r.ok ? 'ok' : 'err');
   });
-  $('loadModels').addEventListener('click', () => void loadModels());
+  $('syncModels').addEventListener('click', () => void syncModels());
+  $('testTavily').addEventListener('click', async () => {
+    const st = $('tavilyStatus');
+    if (!(await save())) return;
+    st.textContent = '搜索中…';
+    const r = (await chrome.runtime.sendMessage({ type: 'test-tavily' })) as { ok: boolean; message: string } | undefined;
+    st.textContent = r?.message ?? '后台无响应';
+    st.dataset.kind = r?.ok ? 'ok' : 'err';
+  });
   $('clearCache').addEventListener('click', async () => {
     await chrome.runtime.sendMessage({ type: 'clear-cache' });
     setStatus('缓存已清除', 'ok');
@@ -332,8 +359,8 @@ async function init(): Promise<void> {
     if (await save()) setStatus('已清除当前配置的 API Key', 'ok');
   });
 
-  // 有 Key 就自动拉一次模型列表，模型输入框的下拉不再是空的
-  if (current().apiKey.trim()) void loadModels(true);
+  // 有 Key 但还没同步过模型列表：打开设置页时自动同步一次
+  if (current().apiKey.trim() && !s.modelList) void syncModels(true);
 }
 
 void init();

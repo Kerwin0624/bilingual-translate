@@ -4,6 +4,7 @@ import type { Unit } from './extract.ts';
 interface BlockRecord {
   block: HTMLDivElement;
   unit: Unit;
+  content: HTMLSpanElement;
 }
 
 const INSIDE_TAGS = new Set(['LI', 'TD', 'TH', 'CAPTION', 'DT', 'DD', 'SUMMARY']);
@@ -42,7 +43,15 @@ export class Injector {
     block.dataset.btLevel = unit.el.tagName;
     block.dataset.btTheme = this.themeFor(unit.el);
     block.style.setProperty('--bt-size', `${unit.fontSize * SIZE_FACTOR[unit.kind]}px`);
-    this.showSkeleton(block);
+    const chip = this.doc.createElement('button');
+    chip.type = 'button';
+    chip.className = 'bt-deep-chip';
+    chip.textContent = '深读';
+    chip.dataset.btDeep = unit.id;
+    const content = this.doc.createElement('span');
+    content.className = 'bt-content';
+    block.append(chip, content);
+    this.fillSkeleton(block, content);
 
     const host = unit.el;
     if (this.insertMode(host) === 'sibling') {
@@ -56,27 +65,27 @@ export class Injector {
       host.classList.add('bt-orig-host');
       host.appendChild(block);
     }
-    this.records.set(unit.id, { block, unit });
+    this.records.set(unit.id, { block, unit, content });
   }
 
   setTranslation(unitId: string, text: string): void {
     const rec = this.records.get(unitId);
     if (!rec) return;
     rec.block.dataset.btState = 'done';
-    rec.block.textContent = text;
+    rec.content.textContent = text;
   }
 
   setError(unitId: string, message: string): void {
     const rec = this.records.get(unitId);
     if (!rec) return;
     rec.block.dataset.btState = 'error';
-    rec.block.textContent = message;
+    rec.content.textContent = message;
   }
 
   setPending(unitId: string): void {
     const rec = this.records.get(unitId);
     if (!rec) return;
-    this.showSkeleton(rec.block);
+    this.fillSkeleton(rec.block, rec.content);
   }
 
   applyDisplayMode(mode: DisplayMode): void {
@@ -102,14 +111,14 @@ export class Injector {
     this.doc.documentElement.classList.remove('bt-translation-only');
   }
 
-  private showSkeleton(block: HTMLDivElement): void {
+  private fillSkeleton(block: HTMLDivElement, content: HTMLSpanElement): void {
     block.dataset.btState = 'pending';
-    block.textContent = '';
+    content.textContent = '';
     const skel = this.doc.createElement('span');
     skel.className = 'bt-skel';
     skel.appendChild(this.doc.createElement('i'));
     skel.appendChild(this.doc.createElement('i'));
-    block.appendChild(skel);
+    content.appendChild(skel);
   }
 
   private themeFor(host: HTMLElement): 'light' | 'dark' {

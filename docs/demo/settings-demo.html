@@ -1,0 +1,120 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>模型选择与同步 · Demo</title>
+<style>
+  :root { --fg:#1f2329; --muted:#6b7280; --line:#e3e6ea; --bg:#f6f7f9; --card:#fff; --accent:#3b6fd4; --accent-soft:#eaf0fb; --ok:#2f9e63; --err:#c0392b; }
+  * { box-sizing:border-box; }
+  body { margin:0; background:var(--bg); color:var(--fg); font:14px/1.6 -apple-system, BlinkMacSystemFont, "PingFang SC", "Microsoft YaHei", "Noto Sans CJK SC", sans-serif; }
+  .bar { background:#11161d; color:#e8ecf1; font-size:13px; padding:8px 16px; }
+  .page { max-width:760px; margin:0 auto; padding:24px 20px 60px; }
+  h1 { font-size:20px; margin:0 0 4px; }
+  .sub { color:var(--muted); margin:0 0 18px; }
+  .card { background:var(--card); border:1px solid var(--line); border-radius:12px; padding:18px 20px; margin-bottom:16px; }
+  .card h2 { margin:0 0 14px; font-size:15px; display:flex; align-items:center; gap:10px; }
+  .field { margin-bottom:12px; }
+  .field > span { display:block; margin-bottom:6px; color:var(--muted); }
+  .row { display:flex; align-items:center; gap:8px; flex-wrap:wrap; }
+  input, select { height:36px; padding:0 10px; border:1px solid var(--line); border-radius:8px; background:var(--card); color:var(--fg); font:inherit; }
+  input[type="password"] { flex:1; }
+  select { min-width:150px; }
+  button { height:36px; padding:0 14px; border-radius:8px; border:1px solid var(--line); background:transparent; color:var(--fg); font:inherit; cursor:pointer; }
+  button.primary { background:var(--accent); border-color:var(--accent); color:#fff; font-weight:600; }
+  button.ghost:hover { border-color:var(--accent); color:var(--accent); }
+  small { display:block; margin-top:6px; color:var(--muted); }
+  .feat { display:grid; grid-template-columns:76px 1fr 150px 110px; gap:10px; align-items:center; padding:10px 0; border-bottom:1px solid var(--line); }
+  .feat:last-of-type { border-bottom:0; }
+  .feat .name { font-weight:600; }
+  .feat .hint { grid-column:2 / -1; color:var(--muted); font-size:12px; margin-top:-4px; }
+  .sync { display:flex; align-items:center; gap:10px; flex-wrap:wrap; margin:0 0 6px; }
+  .status { color:var(--muted); }
+  .status[data-kind="ok"] { color:var(--ok); }
+  .status[data-kind="err"] { color:var(--err); }
+  .switch { display:inline-flex; align-items:center; gap:6px; color:var(--muted); cursor:pointer; user-select:none; }
+  .switch input { accent-color:var(--accent); }
+  .pill { font-size:12px; padding:2px 8px; border-radius:999px; background:var(--accent-soft); color:var(--accent); }
+</style>
+</head>
+<body>
+<div class="bar">交互 Demo · 静态页面，不调用任何接口；模型列表为示例数据。</div>
+<main class="page">
+  <h1>双语对照翻译 · 设置</h1>
+  <p class="sub">把外文网页翻译成中文，原文与译文上下对照。</p>
+
+  <section class="card">
+    <h2>接口配置 <span class="pill">当前：MiniMax（国内）· OpenAI 兼容</span></h2>
+    <div class="row" style="margin-bottom:12px">
+      <select><option>MiniMax（国内）· OpenAI 兼容</option><option>DeepSeek · OpenAI 兼容</option><option>Claude · Anthropic</option></select>
+      <button class="ghost">添加配置</button><button class="ghost">删除当前配置</button>
+    </div>
+    <div class="field"><span>基址</span><input value="https://api.minimaxi.com/v1" style="width:100%" /></div>
+    <div class="field"><span>API Key</span><div class="row"><input type="password" value="sk-xxxxxxxx" /><button class="ghost">显示</button></div></div>
+  </section>
+
+  <section class="card">
+    <h2>功能与模型</h2>
+    <div class="sync">
+      <button id="sync" class="ghost">同步官方模型列表</button>
+      <span class="status" id="syncStatus">尚未同步</span>
+    </div>
+    <small style="margin:0 0 10px">MiniMax 预设下会调用官方 <code>GET {基址}/models</code>，结果缓存到本机；三个功能的模型下拉都用这份列表，也可以手动输入。</small>
+
+    <div class="feat">
+      <span class="name">翻译</span>
+      <select class="model"></select>
+      <select><option>低</option><option selected>中</option><option>高</option><option>很高</option><option>最高</option></select>
+      <span></span>
+      <span class="hint">页面双语对照，按视口逐步翻译。</span>
+    </div>
+    <div class="feat">
+      <span class="name">追问</span>
+      <select class="model"></select>
+      <select><option>低</option><option selected>中</option><option>高</option><option>很高</option><option>最高</option></select>
+      <label class="switch"><input type="checkbox" checked> 联网核对</label>
+      <span class="hint">选中文字后浮出的工具条 → 右侧抽屉，多轮对话。默认快速档。</span>
+    </div>
+    <div class="feat">
+      <span class="name">深读</span>
+      <select class="model"></select>
+      <select><option>低</option><option>中</option><option>高</option><option>很高</option><option selected>最高</option></select>
+      <label class="switch"><input type="checkbox" checked> 联网核对</label>
+      <span class="hint">译文块右上角「深读」→ 段落下方结构化卡片。默认最高档。</span>
+    </div>
+  </section>
+
+  <section class="card">
+    <h2>联网核对</h2>
+    <div class="field"><span>搜索源</span><select><option selected>Tavily</option><option>Wikipedia / DuckDuckGo（无 Key 兜底）</option></select></div>
+    <div class="field"><span>Tavily API Key</span><div class="row"><input type="password" placeholder="tvly-..." /><button class="ghost" id="test">测试搜索</button><span class="status" id="testStatus"></span></div>
+      <small>免费 Key 在 app.tavily.com 注册，每月 1,000 credits、无需信用卡；基础搜索 1 credit/次。每次联网核对 = 1 次搜索 + 2 次模型调用。</small></div>
+  </section>
+
+  <div class="row"><button class="primary">保存</button><button class="ghost">保存并测试连接</button></div>
+</main>
+<script>
+const MODELS = ['MiniMax-M3.1-Flash', 'MiniMax-M3'];
+function fill(models, note) {
+  for (const sel of document.querySelectorAll('select.model')) {
+    const current = sel.value || 'MiniMax-M3.1-Flash';
+    sel.textContent = '';
+    for (const m of models) { const o = document.createElement('option'); o.value = m; o.textContent = m; sel.appendChild(o); }
+    const manual = document.createElement('option'); manual.value = '__manual'; manual.textContent = '手动输入…'; sel.appendChild(manual);
+    sel.value = models.includes(current) ? current : models[0];
+  }
+  if (note) document.getElementById('syncStatus').textContent = note;
+}
+fill(['MiniMax-M3.1-Flash', 'MiniMax-M3', '手动输入…']);
+document.getElementById('sync').addEventListener('click', (e) => {
+  const btn = e.currentTarget; const st = document.getElementById('syncStatus');
+  btn.disabled = true; st.textContent = '正在从 api.minimaxi.com/v1/models 拉取…';
+  setTimeout(() => { btn.disabled = false; fill(MODELS, '已同步 · ' + MODELS.length + ' 个模型 · 刚刚 · api.minimaxi.com/v1/models'); st.dataset.kind = 'ok'; }, 700);
+});
+document.getElementById('test').addEventListener('click', () => {
+  const st = document.getElementById('testStatus'); st.textContent = '搜索中…';
+  setTimeout(() => { st.textContent = '搜索成功：返回 5 条结果，用掉 1 credit'; st.dataset.kind = 'ok'; }, 700);
+});
+</script>
+</body>
+</html>

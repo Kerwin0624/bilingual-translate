@@ -1,0 +1,24 @@
+{
+  "requests": [
+    {
+      "prompt": "App icon for an AI reading companion that translates foreign web pages, answers follow-up questions and explains paragraphs in depth. A rounded-square squircle icon with a deep blue to violet gradient, centered on a plain white background. Inside: a stylized open book seen from the front; the left page carries a bold white Latin letter A, the right page carries the white Chinese character 文; floating just above the book, a small four-point sparkle merged with a tiny question mark as one glyph. Flat vector with subtle depth and soft inner glow, generous margin around the mark, strong silhouette, legible at 16 pixels. No other text.",
+      "aspect_ratio": "1:1",
+      "output_file": "icon-j-book-spark"
+    },
+    {
+      "prompt": "App icon for a bilingual translation tool with a built-in ask feature. A circular badge icon centered on a plain very light gray background. The circle has a smooth teal to blue gradient. Inside: the left half shows a bold white Latin letter A, the right half shows the white Chinese character 文, and the circle has a small speech-bubble tail at the bottom right containing a tiny white question mark. Clean flat vector, crisp edges, soft drop shadow, generous margin, legible at 40 pixels. No other text.",
+      "aspect_ratio": "1:1",
+      "output_file": "icon-k-ask-bubble"
+    },
+    {
+      "prompt": "App icon for a tool that reads and explains web pages in depth. A squircle icon centered on a plain white background, deep indigo base color with a warm amber accent. Inside: two short horizontal text lines, the top one made of simple Latin-letter-like strokes and the bottom one of simple Chinese-character-like strokes, with a magnifying glass overlapping them; inside the lens the lines turn amber and a small four-point sparkle appears. Premium flat vector, geometric, strong silhouette, generous margin, legible at 16 pixels, no readable words.",
+      "aspect_ratio": "1:1",
+      "output_file": "icon-l-reading-lens"
+    },
+    {
+      "prompt": "App icon for an AI reading assistant with three abilities: translate, ask, and explain in depth. Three rounded cards fanned out like a hand of cards, centered on a plain white background: the back card is deep blue and shows a bold white Latin letter A, the middle card is violet and shows the white Chinese character 文, the front card is coral and shows a white four-point sparkle with a small question mark. Soft shadows between the cards, subtle gradients, premium flat vector with gentle depth, strong silhouette, generous margin, legible at small sizes. No other text.",
+      "aspect_ratio": "1:1",
+      "output_file": "icon-m-three-cards"
+    }
+  ]
+}
