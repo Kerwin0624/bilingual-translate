@@ -76,7 +76,7 @@ html.bt-translation-only .bt-orig-host > :not(.bt-trans) { display: none !import
 }
 .bt-trans:hover .bt-deep-chip, .bt-deep-chip:focus-visible { opacity: 1; }
 .bt-deep-card {
-  all: unset; display: block; box-sizing: border-box; margin: 8px 0 16px; padding: 14px 16px;
+  all: unset; display: block; box-sizing: border-box; margin: 0; padding: 14px 16px;
   border: 1px solid #e3e6ea; border-left: 3px solid #3b6fd4; border-radius: 10px; background: #fff; color: #1f2329;
   font-family: -apple-system, BlinkMacSystemFont, "PingFang SC", "Microsoft YaHei", "Noto Sans CJK SC", sans-serif; font-size: 15px; line-height: 1.7;
 }
@@ -108,3 +108,22 @@ html.bt-translation-only .bt-orig-host > :not(.bt-trans) { display: none !import
 .bt-trans.bt-aux .bt-skel i { display: inline-block; width: 44px; height: 9px; margin: 0 4px 0 0; vertical-align: middle; border-radius: 5px; }
 .bt-trans.bt-aux .bt-skel i:last-child { display: none; }
 @media (prefers-color-scheme: dark) { .bt-trans.bt-aux { color: #aab1ba; } }
+
+/* 深读卡片：打开展开、收起时回收；结果留在内存里，再点开直接显示 */
+.bt-deep-wrap {
+  display: grid; grid-template-rows: 0fr; opacity: 0; margin: 0;
+  transition: grid-template-rows .3s cubic-bezier(.2, .8, .2, 1), opacity .2s ease, margin .3s ease;
+}
+.bt-deep-wrap.open { grid-template-rows: 1fr; opacity: 1; margin: 8px 0 16px; }
+.bt-deep-wrap > .bt-deep-inner { overflow: hidden; min-height: 0; }
+@media (prefers-reduced-motion: reduce) { .bt-deep-wrap { transition: none; } }
+
+.bt-deep-close {
+  margin-left: auto; border: 1px solid #e3e6ea; background: #fff; color: #4b5563;
+  font: inherit; font-size: 12px; padding: 4px 10px; border-radius: 999px; cursor: pointer;
+}
+.bt-deep-close:hover { border-color: #3b6fd4; color: #3b6fd4; }
+@media (prefers-color-scheme: dark) {
+  .bt-deep-close { background: #1e2125; color: #cfd4da; border-color: #2f343a; }
+}
+.bt-deep-chip.on { background: var(--bt-accent, #3b6fd4); border-color: var(--bt-accent, #3b6fd4); color: #fff; opacity: 1; }

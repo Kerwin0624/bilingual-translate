@@ -1,0 +1,579 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>追问 v2 · 交互 Demo</title>
+<style>
+  :root { --fg:#1f2329; --muted:#6b7280; --line:#e3e6ea; --border:#c9ced4; --accent:#3b6fd4; }
+  * { box-sizing:border-box; }
+  body { margin:0; background:#fff; color:var(--fg); font:16px/1.6 -apple-system, BlinkMacSystemFont, "PingFang SC", "Microsoft YaHei", "Noto Sans CJK SC", sans-serif; }
+  .demo-bar { position:sticky; top:0; z-index:60; background:#11161d; color:#e8ecf1; font-size:13px; padding:8px 16px; display:flex; gap:12px; flex-wrap:wrap; align-items:center; }
+  .demo-bar button { border:1px solid rgba(255,255,255,.28); background:transparent; color:#fff; border-radius:8px; padding:3px 10px; font-size:12px; cursor:pointer; }
+  .demo-bar button:hover { background:rgba(255,255,255,.12); }
+  .page { max-width:760px; margin:0 auto; padding:28px 24px 220px; }
+  h1 { font-size:28px; line-height:1.3; margin:0 0 6px; }
+  .meta { color:var(--muted); font-size:13px; margin:0 0 18px; }
+  p { margin:0 0 8px; }
+  table { border-collapse:collapse; margin:14px 0; font-size:15px; }
+  th, td { border:1px solid #ddd; padding:6px 10px; text-align:left; }
+  .bt-aux { display:inline; margin-left:6px; color:#4b5563; font-size:.82em; }
+
+  /* 正文译文块：维持现状 */
+  .bt-trans { position:relative; display:block; margin:6px 0 14px; padding:6px 10px; border:1px dashed var(--border); font-size:15px; line-height:1.7; }
+  .bt-deep-chip { position:absolute; top:-11px; right:8px; opacity:.6; border:1px solid var(--line); background:#fff; color:var(--accent); font-size:11px; font-weight:600; padding:4px 8px; border-radius:999px; cursor:pointer; transition:opacity .15s, background .15s, color .15s; }
+  .bt-trans:hover .bt-deep-chip { opacity:1; }
+  .bt-deep-chip.on { background:var(--accent); border-color:var(--accent); color:#fff; opacity:1; }
+
+  /* 深读卡片：打开展开、收起时回收动画 */
+  .deep-wrap { display:grid; grid-template-rows:0fr; opacity:0; margin:0; transition:grid-template-rows .3s cubic-bezier(.2,.8,.2,1), opacity .2s ease, margin .3s ease; }
+  .deep-wrap.open { grid-template-rows:1fr; opacity:1; margin:8px 0 16px; }
+  .deep-wrap > .inner { overflow:hidden; min-height:0; }
+  .bt-deep-card { border:1px solid var(--line); border-left:3px solid var(--accent); border-radius:10px; background:#fff; padding:14px 16px; font-size:15px; line-height:1.7; }
+  .bt-deep-head { display:flex; align-items:center; gap:8px; margin-bottom:8px; }
+  .bt-deep-tag { font-size:12px; padding:2px 8px; border-radius:999px; background:#eaf0fb; color:var(--accent); }
+  .bt-deep-meta { font-size:12px; color:var(--muted); }
+  .bt-deep-close { margin-left:auto; border:1px solid var(--line); background:#fff; color:#4b5563; font-size:12px; padding:4px 10px; border-radius:999px; cursor:pointer; }
+  .bt-deep-close:hover { border-color:var(--accent); color:var(--accent); }
+  .bt-deep-card h4 { margin:10px 0 4px; font-size:13px; color:var(--muted); font-weight:600; }
+  .bt-deep-card p { margin:0; }
+  .bt-deep-card ul { margin:4px 0 0; padding-left:18px; }
+  .bt-deep-sources a { color:var(--accent); text-decoration:none; }
+  .bt-deep-actions { display:flex; gap:8px; flex-wrap:wrap; margin-top:12px; }
+  .bt-deep-q, .bt-deep-more { border:1px solid var(--line); background:#fff; color:var(--fg); font-size:13px; padding:6px 12px; border-radius:8px; cursor:pointer; }
+  .bt-deep-q:hover { border-color:var(--accent); color:var(--accent); }
+  .bt-deep-more { background:var(--accent); border-color:var(--accent); color:#fff; font-weight:600; }
+  .bt-deep-note { font-size:12px; color:var(--muted); margin-top:10px; }
+  .bt-deep-loading { color:var(--muted); font-size:14px; }
+
+  /* 划词工具条 */
+  .pop { position:fixed; z-index:70; display:none; background:#1b1f26; border-radius:10px; padding:4px; box-shadow:0 8px 24px rgba(0,0,0,.22); }
+  .pop button { border:0; background:transparent; color:#fff; font-size:13px; padding:7px 12px; border-radius:7px; cursor:pointer; }
+  .pop button:hover { background:rgba(255,255,255,.14); }
+  .pop .sep { display:inline-block; width:1px; height:16px; background:rgba(255,255,255,.2); vertical-align:middle; margin:0 2px; }
+
+  /* 悬浮钮 */
+  .ball { position:fixed; right:20px; top:50%; transform:translateY(-50%); z-index:75; width:40px; height:40px; border-radius:50%; border:1px solid rgba(0,0,0,.08); background:rgba(255,255,255,.92); box-shadow:0 6px 20px rgba(0,0,0,.18); display:grid; place-items:center; cursor:pointer; opacity:.7; }
+  .ball:hover { opacity:1; }
+  .ball svg { width:22px; height:22px; }
+
+  /* 追问抽屉：左侧记录栏 + 右侧对话 */
+  .drawer { position:fixed; top:0; right:0; bottom:0; width:660px; max-width:96vw; background:#fff; border-left:1px solid var(--line); box-shadow:-12px 0 32px rgba(0,0,0,.10); transform:translateX(102%); transition:transform .22s cubic-bezier(.2,.8,.2,1); z-index:80; display:flex; }
+  .drawer.open { transform:none; }
+  .side { width:212px; flex:none; border-right:1px solid var(--line); background:#f7f8fa; display:flex; flex-direction:column; }
+  .side .proj { display:flex; align-items:center; gap:8px; padding:14px 14px 8px; font-size:14px; font-weight:600; }
+  .side .proj svg { flex:none; }
+  .side .proj span { overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+  .side .new { margin:0 12px 8px; height:32px; border-radius:9px; border:1px solid var(--line); background:#fff; font-size:13px; cursor:pointer; color:var(--fg); }
+  .side .new:hover { border-color:var(--accent); color:var(--accent); }
+  .side .list { flex:1; overflow:auto; padding:0 6px 6px; }
+  .side .item { display:flex; align-items:center; gap:8px; padding:8px 10px; border-radius:9px; font-size:13px; color:#3b4149; cursor:pointer; }
+  .side .item:hover { background:#eceef1; }
+  .side .item.on { background:#e8eefb; color:var(--fg); font-weight:600; }
+  .side .item .txt { overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+  .side .item .dot { margin-left:auto; width:8px; height:8px; border-radius:50%; background:var(--accent); flex:none; }
+  .side .more { padding:4px 14px 10px; font-size:12px; color:var(--muted); cursor:pointer; }
+  .side .note { padding:8px 14px 12px; border-top:1px solid var(--line); font-size:11px; color:#9aa3ad; line-height:1.5; }
+
+  .main { flex:1; min-width:0; display:flex; flex-direction:column; }
+  .main header { padding:14px 16px 10px; border-bottom:1px solid var(--line); }
+  .row { display:flex; align-items:center; gap:8px; flex-wrap:wrap; }
+  .title { font-weight:700; font-size:15px; }
+  .tag { font-size:12px; padding:2px 8px; border-radius:999px; background:#eaf0fb; color:var(--accent); }
+  .switch { display:inline-flex; align-items:center; gap:6px; font-size:12px; color:var(--muted); cursor:pointer; user-select:none; }
+  .switch input { accent-color:var(--accent); }
+  .link { margin-left:auto; border:0; background:none; color:var(--accent); font-size:12px; cursor:pointer; padding:0; }
+  .quote { margin-top:10px; padding:8px 10px; background:#f5f6f8; border-left:3px solid #c9ced4; font-size:13px; color:#3b4149; max-height:88px; overflow:auto; white-space:pre-wrap; }
+  .thread { flex:1; overflow:auto; padding:14px 16px; display:flex; flex-direction:column; gap:12px; }
+  .msg { max-width:94%; font-size:14px; white-space:pre-wrap; overflow-wrap:anywhere; }
+  .msg.q { align-self:flex-end; background:var(--accent); color:#fff; padding:8px 12px; border-radius:12px 12px 2px 12px; }
+  .msg.a { align-self:flex-start; background:#f5f6f8; padding:10px 12px; border-radius:12px 12px 12px 2px; }
+  .msg.a .badge { display:block; font-size:12px; color:var(--muted); margin-bottom:6px; }
+  .msg .sources { margin-top:8px; padding-top:8px; border-top:1px dashed var(--line); font-size:13px; }
+  .msg .sources ol { margin:4px 0 0; padding-left:18px; }
+  .msg .sources a { color:var(--accent); text-decoration:none; }
+  .empty { color:#9aa3ad; font-size:13px; margin:auto 0; text-align:center; }
+
+  .composer { border-top:1px solid var(--line); padding:10px 12px 12px; }
+  .input-wrap { position:relative; }
+  .ghost { position:absolute; left:10px; top:8px; right:10px; color:#a3a9b3; font-size:14px; line-height:1.6; pointer-events:none; white-space:pre-wrap; display:none; }
+  .ghost .pill { display:inline-block; vertical-align:1px; margin-right:6px; font-size:11px; padding:1px 6px; border-radius:999px; background:#eef3fd; color:var(--accent); }
+  .ghost.gen { color:#b6bcc5; }
+  textarea { width:100%; min-height:66px; resize:vertical; border:1px solid var(--line); border-radius:10px; padding:8px 10px; font:inherit; font-size:14px; line-height:1.6; background:transparent; position:relative; color:inherit; }
+  textarea:focus { outline:2px solid var(--accent); outline-offset:1px; }
+  .crow { display:flex; align-items:center; gap:8px; margin-top:8px; }
+  .hint { font-size:11.5px; color:var(--muted); flex:1; display:flex; gap:9px; flex-wrap:nowrap; align-items:center; white-space:nowrap; overflow:hidden; }
+  .hint span { display:inline-flex; align-items:center; gap:4px; }
+  .hint .swap { color:var(--accent); cursor:pointer; }
+  kbd { font:10.5px/1 ui-monospace, SFMono-Regular, Menlo, monospace; background:#f1f3f5; border:1px solid #dfe3e8; border-bottom-width:2px; border-radius:5px; padding:3px 4px; color:#4b5563; }
+  .send { height:34px; padding:0 14px; border-radius:8px; border:0; background:var(--accent); color:#fff; font-size:14px; font-weight:600; cursor:pointer; }
+  .send:disabled { opacity:.5; cursor:default; }
+  .toast { position:fixed; left:50%; bottom:26px; transform:translateX(-50%); background:#1b1f26; color:#fff; padding:8px 14px; border-radius:10px; font-size:13px; display:none; z-index:90; }
+</style>
+</head>
+<body>
+<div class="demo-bar">
+  <b>追问 v2 · 交互 Demo</b>
+  <span>静态页面，不调用接口</span>
+  <button data-demo="deep">① 打开 / 收起深读</button>
+  <button data-demo="a">② 选区 A 追问</button>
+  <button data-demo="b">选区 B 追问</button>
+  <button data-demo="c">选区 C 追问</button>
+  <button data-demo="close">关闭抽屉</button>
+</div>
+
+<div class="page">
+  <h1>Master Services Agreement — Compliance and Export Control</h1>
+  <p class="meta">示例页面 · 用来演示深读收起、预填建议、发送键与追问记录</p>
+
+  <p data-case="a">Supplier shall comply with all applicable export control laws and shall not ship any product to a restricted entity without prior written authorization.</p>
+  <div class="bt-trans" data-trans="a">
+    供应商应遵守所有适用的出口管制法律；未经事先书面授权，不得向受限制实体发运任何产品。
+    <button class="bt-deep-chip" data-deep="0">深读</button>
+  </div>
+  <div class="deep-wrap" data-deep-wrap="0"><div class="inner"></div></div>
+
+  <table>
+    <tr><th>Lead time<span class="bt-aux">交货周期</span></th><th>Warranty<span class="bt-aux">质保期</span></th></tr>
+    <tr><td>8 weeks<span class="bt-aux">8 周</span></td><td>36 months<span class="bt-aux">36 个月</span></td></tr>
+  </table>
+
+  <p data-case="b">Prices are quoted exclusive of VAT and include a 2% prompt-payment discount if settled within 15 days.</p>
+  <div class="bt-trans" data-trans="b">报价不含增值税；若在 15 天内付款，可享 2% 的提前付款折扣。</div>
+
+  <p data-case="c">Either party may terminate this Agreement upon 30 days' written notice; early termination fees apply as set out in Schedule B.</p>
+  <div class="bt-trans" data-trans="c">任何一方均可提前 30 天书面通知终止本协议；提前终止费用按附件 B 执行。</div>
+</div>
+
+<div class="ball" title="翻译本页"><svg viewBox="0 0 24 24" fill="none" stroke="#3b6fd4" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="16" rx="3"/><path d="M7 9h6M7 14h4M16 9l2 6 2-6"/></svg></div>
+
+<div class="pop" id="pop"><button data-pop="ask">追问</button><span class="sep"></span><button data-pop="deep">深读</button></div>
+<div class="toast" id="toast"></div>
+
+<div class="drawer" id="drawer">
+  <aside class="side">
+    <div class="proj">
+      <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="#4b5563" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/></svg>
+      <span id="projName">当前页面</span>
+    </div>
+    <button class="new" id="newBtn">+ 新追问</button>
+    <div class="list" id="sideList"></div>
+    <div class="more" id="sideMore" style="display:none">展开显示</div>
+    <div class="note">记录只保留在本次浏览中，关闭页面即消失。</div>
+  </aside>
+  <section class="main">
+    <header>
+      <div class="row">
+        <span class="title">追问</span>
+        <span class="tag">MiniMax-M3.1-Flash · 思考 中 · 联网核对开</span>
+        <label class="switch"><input type="checkbox" checked><span>联网核对</span></label>
+        <button class="link">设置</button>
+      </div>
+      <div class="quote" id="quote"></div>
+    </header>
+    <div class="thread" id="thread"></div>
+    <div class="composer">
+      <div class="input-wrap">
+        <div class="ghost" id="ghost"></div>
+        <textarea id="input" rows="3" spellcheck="false"></textarea>
+      </div>
+      <div class="crow">
+        <div class="hint">
+          <span><kbd>Enter</kbd>发送</span>
+          <span><kbd>Shift</kbd>+<kbd>Enter</kbd>换行</span>
+          <span><kbd>Tab</kbd>接受预填</span>
+          <span class="swap" id="swap">换一条</span>
+        </div>
+        <button class="send" id="send">发送</button>
+      </div>
+    </div>
+  </section>
+</div>
+
+<script>
+(function () {
+  var $ = function (s, r) { return (r || document).querySelector(s); };
+  var $$ = function (s, r) { return Array.prototype.slice.call((r || document).querySelectorAll(s)); };
+
+  var CASES = {
+    a: {
+      quote: 'Supplier shall comply with all applicable export control laws and shall not ship any product to a restricted entity without prior written authorization.',
+      suggestions: ['这份合规承诺有没有约定违约责任？', '如果对方违反出口管制，我方能不能直接解约？', '需要对方提供哪些合规资质或证明？'],
+      answer: '这段只写了「应当遵守」，没有写违反的后果 [1]。要落到可执行，通常要补三样：违约责任、解约触发条件、合规证明义务。',
+      followups: ['违约责任的上限一般怎么定？', '解约后已付预付款怎么处理？', '合规证明多久更新一次？'],
+      sources: [{ title: 'BIS Export Administration Regulations', url: 'https://example.com/bis' }]
+    },
+    b: {
+      quote: 'Prices are quoted exclusive of VAT and include a 2% prompt-payment discount if settled within 15 days.',
+      suggestions: ['2% 的提前付款折扣和账期怎么选更划算？', '不含税报价换算成含税是多少？', '这个折扣需要写进合同吗？'],
+      answer: '按 13% 增值税换算，含税价 = 不含税价 × 1.13；2% 的现金折扣相当于年化约 48% 的资金收益，15 天内付款通常值得拿 [1]。',
+      followups: ['折扣和账期条款怎么写进合同？', '如果我方现金流紧张，优先保哪一头？'],
+      sources: [{ title: 'OECD VAT Guidelines', url: 'https://example.com/vat' }]
+    },
+    c: {
+      quote: "Either party may terminate this Agreement upon 30 days' written notice; early termination fees apply as set out in Schedule B.",
+      suggestions: ['30 天通知期对我方项目排期有什么影响？', '附件 B 的提前终止费用一般怎么计算？', '终止后资料和数据怎么交接？'],
+      answer: '30 天通知期意味着最晚要在交付节点前 30 天发函，否则可能触发附件 B 的提前终止费用 [1]。',
+      followups: ['通知函的送达方式有要求吗？', '终止费用能不能设上限？'],
+      sources: [{ title: 'ICC Model Contracts', url: 'https://example.com/icc' }]
+    }
+  };
+
+  var DEEP = {
+    one: '这段只要求「遵守出口管制」，但没有约定违反后的责任，属于不可直接执行的承诺条款。',
+    terms: ['受限制实体：被列入管制清单的最终用户或收货方', '事先书面授权：需要留存可追溯的审批记录'],
+    background: '出口管制合规通常由最终用户声明、许可申请和定期筛查三部分组成。',
+    procurement: '建议在合同里补上违约责任、解约触发条件和合规证明义务，并要求对方随货提供筛查记录。',
+    questions: ['违约责任一般怎么写？', '需要对方提供哪些合规证明？']
+  };
+
+  var sessions = [];
+  var current = null;
+  var seq = 1;
+  var expanded = false;
+  var pending = null;
+
+  function toast(text) {
+    var t = $('#toast');
+    t.textContent = text;
+    t.style.display = 'block';
+    clearTimeout(toast.timer);
+    toast.timer = setTimeout(function () { t.style.display = 'none'; }, 1600);
+  }
+
+  function createSession(caseKey, quote) {
+    var s = { id: seq++, caseKey: caseKey, quote: quote, title: '', turns: [], suggestions: [], index: 0, generating: true, busy: false };
+    sessions.unshift(s);
+    setTimeout(function () {
+      s.generating = false;
+      s.suggestions = CASES[caseKey].suggestions.slice();
+      s.index = 0;
+      if (current === s) renderMain();
+    }, 650);
+    return s;
+  }
+
+  function openAsk(caseKey, quote) {
+    var s = current && current.caseKey === caseKey && current.quote === quote ? current : createSession(caseKey, quote);
+    current = s;
+    renderSide();
+    renderMain();
+    $('#drawer').classList.add('open');
+    setTimeout(function () { $('#input').focus(); }, 240);
+  }
+
+  function renderSide() {
+    var list = $('#sideList');
+    list.textContent = '';
+    var shown = expanded ? sessions : sessions.slice(0, 5);
+    shown.forEach(function (s) {
+      var item = document.createElement('div');
+      item.className = 'item' + (s === current ? ' on' : '');
+      var txt = document.createElement('span');
+      txt.className = 'txt';
+      txt.textContent = s.title || '新追问…';
+      item.appendChild(txt);
+      if (s === current) {
+        var dot = document.createElement('span');
+        dot.className = 'dot';
+        item.appendChild(dot);
+      }
+      item.addEventListener('click', function () {
+        current = s;
+        renderSide();
+        renderMain();
+      });
+      list.appendChild(item);
+    });
+    $('#sideMore').style.display = sessions.length > 5 && !expanded ? 'block' : 'none';
+  }
+
+  function renderMain() {
+    var s = current;
+    $('#quote').textContent = s ? s.quote : '';
+    var thread = $('#thread');
+    thread.textContent = '';
+    if (!s) {
+      var empty = document.createElement('div');
+      empty.className = 'empty';
+      empty.textContent = '在页面上划词，点「追问」开始。';
+      thread.appendChild(empty);
+    } else if (!s.turns.length) {
+      var hint = document.createElement('div');
+      hint.className = 'empty';
+      hint.textContent = '预填问题由模型根据选区生成，Tab 接受，也可以直接输入。';
+      thread.appendChild(hint);
+    } else {
+      s.turns.forEach(function (t) { thread.appendChild(renderTurn(t)); });
+      thread.scrollTop = thread.scrollHeight;
+    }
+    renderGhost();
+    $('#send').disabled = !!(s && s.busy);
+    $('#send').textContent = s && s.busy ? '生成中…' : '发送';
+  }
+
+  function renderTurn(t) {
+    var el = document.createElement('div');
+    el.className = 'msg ' + (t.role === 'user' ? 'q' : 'a');
+    if (t.role === 'user') {
+      el.textContent = t.text;
+      return el;
+    }
+    var badge = document.createElement('span');
+    badge.className = 'badge';
+    badge.textContent = t.sources && t.sources.length ? '已联网核对 · ' + t.sources.length + ' 个来源' : '仅基于原文与模型知识';
+    var body = document.createElement('div');
+    body.textContent = t.text;
+    el.append(badge, body);
+    if (t.sources && t.sources.length) {
+      var box = document.createElement('div');
+      box.className = 'sources';
+      var title = document.createElement('b');
+      title.textContent = '来源';
+      var ol = document.createElement('ol');
+      t.sources.forEach(function (src) {
+        var li = document.createElement('li');
+        var a = document.createElement('a');
+        a.href = src.url;
+        a.textContent = src.title;
+        li.appendChild(a);
+        ol.appendChild(li);
+      });
+      box.append(title, ol);
+      el.appendChild(box);
+    }
+    return el;
+  }
+
+  function renderGhost() {
+    var ghost = $('#ghost');
+    var s = current;
+    ghost.textContent = '';
+    if (!s || $('#input').value) {
+      ghost.style.display = 'none';
+      return;
+    }
+    ghost.style.display = 'block';
+    if (s.generating) {
+      ghost.className = 'ghost gen';
+      ghost.textContent = '正在根据选区生成建议…';
+      return;
+    }
+    ghost.className = 'ghost';
+    if (!s.suggestions.length) return;
+    var pill = document.createElement('span');
+    pill.className = 'pill';
+    pill.textContent = '模型建议';
+    ghost.appendChild(pill);
+    ghost.appendChild(document.createTextNode(s.suggestions[s.index % s.suggestions.length]));
+  }
+
+  function send() {
+    var s = current;
+    if (!s || s.busy) return;
+    var input = $('#input');
+    var q = input.value.trim();
+    if (!q && !s.generating && s.suggestions.length) q = s.suggestions[s.index % s.suggestions.length];
+    if (!q) return;
+    s.turns.push({ role: 'user', text: q });
+    if (!s.title) s.title = q.length > 16 ? q.slice(0, 16) + '…' : q;
+    input.value = '';
+    s.busy = true;
+    s.generating = true;
+    renderSide();
+    renderMain();
+    setTimeout(function () {
+      var data = CASES[s.caseKey];
+      s.turns.push({ role: 'assistant', text: data.answer, sources: data.sources });
+      s.suggestions = data.followups.slice();
+      s.index = 0;
+      s.generating = false;
+      s.busy = false;
+      renderMain();
+    }, 900);
+  }
+
+  /* 深读：打开 → 加载 → 内容；再点收起（回收动画）；再点直接显示已缓存内容 */
+  var deepState = { 0: { loaded: false, open: false } };
+
+  function deepCardHtml(cached) {
+    var card = document.createElement('div');
+    card.className = 'bt-deep-card';
+    var head = document.createElement('div');
+    head.className = 'bt-deep-head';
+    var tag = document.createElement('span');
+    tag.className = 'bt-deep-tag';
+    tag.textContent = '深读';
+    var meta = document.createElement('span');
+    meta.className = 'bt-deep-meta';
+    meta.textContent = cached ? '已缓存 · 直接显示 · 2 个来源' : '已联网核对 · 2 个来源';
+    var close = document.createElement('button');
+    close.className = 'bt-deep-close';
+    close.textContent = '收起';
+    close.addEventListener('click', function () { toggleDeep(0); });
+    head.append(tag, meta, close);
+    card.appendChild(head);
+    card.appendChild(h('h4', '一句话结论'));
+    card.appendChild(h('p', DEEP.one));
+    card.appendChild(h('h4', '术语'));
+    var ul = document.createElement('ul');
+    DEEP.terms.forEach(function (t) { ul.appendChild(h('li', t)); });
+    card.appendChild(ul);
+    card.appendChild(h('h4', '行业背景'));
+    card.appendChild(h('p', DEEP.background));
+    card.appendChild(h('h4', '对采购的启示'));
+    card.appendChild(h('p', DEEP.procurement));
+    var actions = document.createElement('div');
+    actions.className = 'bt-deep-actions';
+    DEEP.questions.forEach(function (q) {
+      var b = document.createElement('button');
+      b.className = 'bt-deep-q';
+      b.textContent = q;
+      b.addEventListener('click', function () { openAsk('a', CASES.a.quote); });
+      actions.appendChild(b);
+    });
+    var more = document.createElement('button');
+    more.className = 'bt-deep-more';
+    more.textContent = '继续追问';
+    more.addEventListener('click', function () { openAsk('a', CASES.a.quote); });
+    actions.appendChild(more);
+    card.appendChild(actions);
+    card.appendChild(h('div', '以上为模型解读，非原文；涉及事实与数字请以原文和来源为准。'));
+    card.lastChild.className = 'bt-deep-note';
+    return card;
+  }
+
+  function h(tag, text) {
+    var el = document.createElement(tag);
+    el.textContent = text;
+    return el;
+  }
+
+  function toggleDeep(i) {
+    var wrap = document.querySelector('[data-deep-wrap="' + i + '"]');
+    var inner = wrap.firstElementChild;
+    var chip = document.querySelector('[data-deep="' + i + '"]');
+    var st = deepState[i];
+    if (st.open) {
+      st.open = false;
+      wrap.classList.remove('open');
+      chip.classList.remove('on');
+      chip.textContent = '深读';
+      return;
+    }
+    st.open = true;
+    wrap.classList.add('open');
+    chip.classList.add('on');
+    chip.textContent = '收起';
+    if (st.loaded) {
+      inner.textContent = '';
+      inner.appendChild(deepCardHtml(true));
+      return;
+    }
+    inner.textContent = '';
+    var card = document.createElement('div');
+    card.className = 'bt-deep-card bt-deep-loading';
+    card.textContent = '深读 · 生成中…';
+    inner.appendChild(card);
+    setTimeout(function () {
+      if (!st.open) return;
+      st.loaded = true;
+      inner.textContent = '';
+      inner.appendChild(deepCardHtml(false));
+    }, 800);
+  }
+
+  /* 划词工具条 */
+  var pop = $('#pop');
+  document.addEventListener('mouseup', function (e) {
+    if (e.target.closest && e.target.closest('#drawer')) return;
+    var sel = window.getSelection();
+    var text = sel ? sel.toString().trim() : '';
+    if (text.length < 2 || !sel || sel.rangeCount === 0) {
+      pop.style.display = 'none';
+      return;
+    }
+    var node = sel.anchorNode;
+    var el = node && node.nodeType === 1 ? node : node && node.parentElement;
+    var host = el && el.closest ? el.closest('[data-case], [data-trans]') : null;
+    if (!host) {
+      pop.style.display = 'none';
+      return;
+    }
+    var caseKey = host.getAttribute('data-case') || host.getAttribute('data-trans');
+    pending = { caseKey: caseKey, quote: CASES[caseKey].quote, trans: host.hasAttribute('data-trans') };
+    var rect = sel.getRangeAt(0).getBoundingClientRect();
+    pop.style.display = 'block';
+    pop.style.left = Math.max(8, Math.min(window.innerWidth - 150, rect.left)) + 'px';
+    pop.style.top = rect.bottom + 8 + 'px';
+  });
+  document.addEventListener('mousedown', function (e) {
+    if (!(e.target.closest && e.target.closest('#pop'))) pop.style.display = 'none';
+  });
+  pop.addEventListener('click', function (e) {
+    var action = e.target.getAttribute('data-pop');
+    if (!action || !pending) return;
+    pop.style.display = 'none';
+    if (action === 'ask') openAsk(pending.caseKey, pending.quote);
+    else toggleDeep(0);
+  });
+
+  /* 输入框：Enter 发送、Shift+Enter 换行、Tab 接受预填 */
+  var input = $('#input');
+  input.addEventListener('keydown', function (e) {
+    if (e.key === 'Tab' && !input.value && current && !current.generating && current.suggestions.length) {
+      e.preventDefault();
+      input.value = current.suggestions[current.index % current.suggestions.length];
+      renderGhost();
+      return;
+    }
+    if (e.key === 'Enter' && !e.shiftKey && !e.isComposing) {
+      e.preventDefault();
+      send();
+    }
+  });
+  input.addEventListener('input', renderGhost);
+  $('#send').addEventListener('click', send);
+  $('#swap').addEventListener('click', function () {
+    if (!current || current.generating || !current.suggestions.length) return;
+    current.index = (current.index + 1) % current.suggestions.length;
+    renderGhost();
+  });
+  $('#newBtn').addEventListener('click', function () {
+    openAsk('a', CASES.a.quote);
+    toast('新追问：已开一条新的记录');
+  });
+  $('#sideMore').addEventListener('click', function () {
+    expanded = true;
+    renderSide();
+  });
+  $$('[data-deep]').forEach(function (chip) {
+    chip.addEventListener('click', function () { toggleDeep(Number(chip.getAttribute('data-deep'))); });
+  });
+  $$('[data-demo]').forEach(function (btn) {
+    btn.addEventListener('click', function () {
+      var key = btn.getAttribute('data-demo');
+      if (key === 'deep') toggleDeep(0);
+      else if (key === 'close') $('#drawer').classList.remove('open');
+      else openAsk(key, CASES[key].quote);
+    });
+  });
+  $('#projName').textContent = document.title.split('·')[0].trim();
+
+  /* 预置两条记录，方便看侧边栏 */
+  ['a', 'b'].forEach(function (key) {
+    var s = createSession(key, CASES[key].quote);
+    s.generating = false;
+    s.suggestions = CASES[key].followups.slice();
+    s.turns.push({ role: 'user', text: CASES[key].suggestions[0] });
+    s.turns.push({ role: 'assistant', text: CASES[key].answer, sources: CASES[key].sources });
+    s.title = CASES[key].suggestions[0].length > 16 ? CASES[key].suggestions[0].slice(0, 16) + '…' : CASES[key].suggestions[0];
+  });
+  renderSide();
+  renderMain();
+
+  window.__demo = { openAsk: openAsk, toggleDeep: toggleDeep, send: send, sessions: sessions };
+})();
+</script>
+</body>
+</html>

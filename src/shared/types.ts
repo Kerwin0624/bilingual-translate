@@ -105,6 +105,16 @@ export interface AskRequest {
   history?: Array<{ role: 'user' | 'assistant'; text: string }>;
 }
 
+export interface SuggestRequest {
+  context: string;
+}
+
+export interface SuggestResponse {
+  ok: boolean;
+  questions: string[];
+  error?: string;
+}
+
 export interface DeepCard {
   one: string;
   terms: string[];
@@ -119,5 +129,6 @@ export interface AskResponse {
   deep?: DeepCard | null;
   sources: SearchSource[];
   webUsed: boolean;
+  followups?: string[];
   error?: string;
 }

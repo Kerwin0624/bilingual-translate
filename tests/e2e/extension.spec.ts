@@ -206,27 +206,129 @@ test('深读：点译文块上的「深读」出现结构化卡片', async ({ co
   await expect(page.locator('.bt-deep-card')).toContainText('测试启示');
 });
 
-test('追问：选中文字 → 工具条 → 抽屉里 Tab 接受预填并得到带来源的回答', async ({ context }) => {
-  const page = await openArticle(context);
-  await page.locator(ball).click();
-  await expect(page.locator('h1 + .bt-trans .bt-content')).toContainText('NVIDIA 宣布');
-  await page.locator('p').nth(1).scrollIntoViewIfNeeded();
+async function selectInOriginal(page: Page, index: number): Promise<void> {
+  await page.locator('p').nth(index).scrollIntoViewIfNeeded();
   await page.waitForTimeout(400);
-  await page.evaluate(() => {
-    const p = document.querySelectorAll('p')[1]!;
+  await page.evaluate((i) => {
+    const p = document.querySelectorAll('p')[i]!;
     const range = document.createRange();
     range.selectNodeContents(p);
     const sel = window.getSelection()!;
     sel.removeAllRanges();
     sel.addRange(range);
     p.dispatchEvent(new MouseEvent('mouseup', { bubbles: true }));
-  });
+  }, index);
+}
+
+test('追问：选中文字 → 工具条 → 抽屉里 Tab 接受预填并得到带来源的回答', async ({ context }) => {
+  const page = await openArticle(context);
+  await page.locator(ball).click();
+  await expect(page.locator('h1 + .bt-trans .bt-content')).toContainText('NVIDIA 宣布');
+  await selectInOriginal(page, 1);
   await page.locator('#bt-select-host button', { hasText: '追问' }).click();
   await expect(page.locator('#bt-drawer-host .panel.open')).toBeVisible();
+  await expect(page.locator('#bt-drawer-host .ghost')).toContainText('建议问题一？');
   await page.locator('#bt-drawer-host textarea').press('Tab');
+  await expect(page.locator('#bt-drawer-host textarea')).toHaveValue('建议问题一？');
   await page.locator('#bt-drawer-host .send').click();
   await expect(page.locator('#bt-drawer-host .msg.a')).toContainText('这是测试回答');
+  await expect(page.locator('#bt-drawer-host .msg.a')).not.toContainText('FOLLOWUPS');
   await expect(page.locator('#bt-drawer-host .sources a')).toHaveCount(1);
+  // 回答后预填换成模型给出的后续问题
+  await expect(page.locator('#bt-drawer-host .ghost')).toContainText('后续问题一？');
+});
+
+test('追问：Enter 发送、Shift+Enter 换行，键位提示可见', async ({ context }) => {
+  const page = await openArticle(context);
+  await page.locator(ball).click();
+  await expect(page.locator('h1 + .bt-trans .bt-content')).toContainText('NVIDIA 宣布');
+  await selectInOriginal(page, 1);
+  await page.locator('#bt-select-host button', { hasText: '追问' }).click();
+  await expect(page.locator('#bt-drawer-host .hint')).toContainText('发送');
+  await expect(page.locator('#bt-drawer-host .hint')).toContainText('换行');
+  await expect(page.locator('#bt-drawer-host .hint')).toContainText('接受预填');
+  const box = page.locator('#bt-drawer-host textarea');
+  await box.fill('第一行');
+  await box.press('Shift+Enter');
+  await box.pressSequentially('第二行');
+  await expect(box).toHaveValue('第一行\n第二行');
+  await expect(page.locator('#bt-drawer-host .msg.q')).toHaveCount(0);
+  await box.press('Enter');
+  await expect(page.locator('#bt-drawer-host .msg.q')).toContainText('第一行');
+  await expect(page.locator('#bt-drawer-host .msg.a')).toContainText('这是测试回答');
+});
+
+test('追问：预填建议由模型按选区生成，换一条可轮换', async ({ context }) => {
+  const page = await openArticle(context);
+  await page.locator(ball).click();
+  await expect(page.locator('h1 + .bt-trans .bt-content')).toContainText('NVIDIA 宣布');
+  await selectInOriginal(page, 1);
+  await page.locator('#bt-select-host button', { hasText: '追问' }).click();
+  await expect(page.locator('#bt-drawer-host .ghost')).toContainText('建议问题一？');
+  await page.locator('#bt-drawer-host .swap').click();
+  await expect(page.locator('#bt-drawer-host .ghost')).toContainText('建议问题二？');
+  await page.locator('#bt-drawer-host textarea').press('Tab');
+  await expect(page.locator('#bt-drawer-host textarea')).toHaveValue('建议问题二？');
+});
+
+test('追问记录：换选区自动新开一条，可回看；关闭页面即消失', async ({ context }) => {
+  const page = await openArticle(context);
+  await page.locator(ball).click();
+  await expect(page.locator('h1 + .bt-trans .bt-content')).toContainText('NVIDIA 宣布');
+
+  await selectInOriginal(page, 1);
+  await page.locator('#bt-select-host button', { hasText: '追问' }).click();
+  await expect(page.locator('#bt-drawer-host .ghost')).toContainText('建议问题一？');
+  await page.locator('#bt-drawer-host textarea').press('Tab');
+  await page.locator('#bt-drawer-host textarea').press('Enter');
+  await expect(page.locator('#bt-drawer-host .msg.a')).toContainText('这是测试回答');
+  await expect(page.locator('#bt-drawer-host .side .item')).toHaveCount(1);
+
+  // 换一段原文再问：自动新开一条记录
+  await selectInOriginal(page, 2);
+  await page.locator('#bt-select-host button', { hasText: '追问' }).click();
+  await expect(page.locator('#bt-drawer-host .side .item')).toHaveCount(2);
+  await expect(page.locator('#bt-drawer-host .side .item.on')).toHaveCount(1);
+  await expect(page.locator('#bt-drawer-host .msg.q')).toHaveCount(0);
+
+  // 点回第一条：完整对话还在
+  await page.locator('#bt-drawer-host .side .item').nth(1).click();
+  await expect(page.locator('#bt-drawer-host .msg.q')).toContainText('建议问题一？');
+  await expect(page.locator('#bt-drawer-host .msg.a')).toContainText('这是测试回答');
+  await page.screenshot({ path: 'shots/drawer.png' });
+
+  // 关闭抽屉后悬浮钮回来；刷新页面记录清空
+  await page.locator('#bt-drawer-host .close').click();
+  await expect(page.locator('#bt-drawer-host .panel.open')).toHaveCount(0);
+  await page.reload();
+  await page.waitForSelector('#bt-widget-host', { state: 'attached' });
+  await selectInOriginal(page, 1);
+  await page.locator('#bt-select-host button', { hasText: '追问' }).click();
+  await expect(page.locator('#bt-drawer-host .side .item')).toHaveCount(1);
+});
+
+test('深读：可收起（回收动画），再点开直接显示已缓存内容', async ({ context, mock }) => {
+  const page = await openArticle(context);
+  await page.locator(ball).click();
+  await expect(page.locator('h1 + .bt-trans .bt-content')).toContainText('NVIDIA 宣布');
+  await page.locator('h1 + .bt-trans .bt-deep-chip').click();
+  await expect(page.locator('.bt-deep-card[data-bt-state="done"]')).toContainText('这是一段测试结论');
+  await expect(page.locator('.bt-deep-wrap')).toHaveClass(/open/);
+  await expect(page.locator('h1 + .bt-trans .bt-deep-chip')).toHaveText('收起');
+
+  await page.screenshot({ path: 'shots/deep-open.png' });
+
+  const before = mock.requests;
+  await page.locator('.bt-deep-close').click();
+  await expect(page.locator('.bt-deep-wrap')).not.toHaveClass(/open/);
+  await expect(page.locator('h1 + .bt-trans .bt-deep-chip')).toHaveText('深读');
+  await page.waitForTimeout(400);
+  await page.screenshot({ path: 'shots/deep-collapsed.png' });
+
+  await page.locator('h1 + .bt-trans .bt-deep-chip').click();
+  await expect(page.locator('.bt-deep-card[data-bt-state="done"]')).toContainText('这是一段测试结论');
+  await expect(page.locator('.bt-deep-meta')).toContainText('已缓存');
+  expect(mock.requests).toBe(before);
 });
 
 test('Key 无效时给出明确提示', async ({ context, mock }) => {

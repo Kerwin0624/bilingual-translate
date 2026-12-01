@@ -1,6 +1,6 @@
 import { LIMITS } from '../shared/constants.ts';
-import type { AskRequest, DisplayMode, Settings, TranslateItem } from '../shared/types.ts';
-import { ask, type AssistantDeps } from './assistant.ts';
+import type { AskRequest, DisplayMode, Settings, SuggestRequest, TranslateItem } from '../shared/types.ts';
+import { ask, suggest, type AssistantDeps } from './assistant.ts';
 import { TranslationCache } from './cache.ts';
 import { TaskQueue } from './queue.ts';
 import { activeProfile, getPublicSettings, getSettings, saveSettings } from './settings.ts';
@@ -64,6 +64,7 @@ type Message =
   | { type: 'get-settings' }
   | { type: 'translate'; items: TranslateItem[] }
   | { type: 'ask'; request: AskRequest }
+  | { type: 'suggest'; request: SuggestRequest }
   | { type: 'test-connection' }
   | { type: 'list-models' }
   | { type: 'sync-models' }
@@ -86,6 +87,8 @@ async function handle(msg: Message): Promise<unknown> {
       return translateItems(msg.items, deps);
     case 'ask':
       return ask(msg.request, assistantDeps);
+    case 'suggest':
+      return suggest(msg.request, assistantDeps);
     case 'test-connection':
       return testConnection(deps);
     case 'list-models': {

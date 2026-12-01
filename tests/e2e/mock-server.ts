@@ -62,10 +62,11 @@ export async function startMockServer(): Promise<MockServer> {
           ? String((body.messages as Array<{ content: string }>)[0]?.content ?? '')
           : String((body.messages as Array<{ content: string }>)[1]?.content ?? '');
         let text: string;
-        if (system.includes('查询词')) text = JSON.stringify(['核对查询词']);
+        if (system.includes('最值得追问的问题')) text = JSON.stringify(['建议问题一？', '建议问题二？', '建议问题三？']);
+        else if (system.includes('查询词')) text = JSON.stringify(['核对查询词']);
         else if (system.includes('解读成一个 JSON 对象')) {
           text = JSON.stringify({ one: '这是一段测试结论', terms: ['术语一：解释'], background: '测试背景', procurement: '测试启示', questions: ['追问一？', '追问二？'] });
-        } else if (system.includes('网页阅读助手')) text = '这是测试回答 [1]';
+        } else if (system.includes('网页阅读助手')) text = '这是测试回答 [1]\nFOLLOWUPS: ["后续问题一？","后续问题二？"]';
         else {
           const items = JSON.parse(userText) as string[];
           state.batches.push(items);

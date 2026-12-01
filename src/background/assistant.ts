@@ -1,5 +1,5 @@
-import { ASK_SYSTEM, DEEP_SYSTEM, LIMITS, QUERY_SYSTEM } from '../shared/constants.ts';
-import type { AskRequest, AskResponse, DeepCard, SearchSource, Settings } from '../shared/types.ts';
+import { ASK_SYSTEM, DEEP_SYSTEM, LIMITS, QUERY_SYSTEM, SUGGEST_SYSTEM } from '../shared/constants.ts';
+import type { AskRequest, AskResponse, DeepCard, SearchSource, Settings, SuggestRequest, SuggestResponse } from '../shared/types.ts';
 import { chatOnce, type ChatDeps } from './chat.ts';
 import { parseTranslations } from './translator.ts';
 import { activeProfile } from './settings.ts';
@@ -31,6 +31,46 @@ export function parseDeep(text: string): DeepCard | null {
     procurement: str(o.procurement),
     questions: arr(o.questions).slice(0, 4),
   };
+}
+
+/** 回答末尾的 FOLLOWUPS 行由模型按固定格式给出；解析失败就整段当回答，不影响使用。 */
+export function parseFollowups(text: string): { answer: string; followups: string[] } {
+  const idx = text.search(/FOLLOWUPS\s*[:：]/i);
+  if (idx < 0) return { answer: text.trim(), followups: [] };
+  const rest = text.slice(idx);
+  const start = rest.indexOf('[');
+  const end = rest.lastIndexOf(']');
+  if (start < 0 || end <= start) return { answer: text.trim(), followups: [] };
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(rest.slice(start, end + 1));
+  } catch {
+    return { answer: text.trim(), followups: [] };
+  }
+  if (!Array.isArray(parsed)) return { answer: text.trim(), followups: [] };
+  const followups = parsed
+    .filter((x): x is string => typeof x === 'string')
+    .map((x) => x.trim())
+    .filter(Boolean)
+    .slice(0, 3);
+  // 模型偶尔会把这一行包进代码块：把答案末尾残留的 ```json 去掉
+  const answer = text.slice(0, idx).replace(/\n?```(?:json)?\s*$/i, '').trim();
+  return { answer, followups };
+}
+
+/** 根据选中的内容现场生成几条可追问的问题，用作输入框的预填建议。 */
+export async function suggest(req: SuggestRequest, deps: AssistantDeps): Promise<SuggestResponse> {
+  try {
+    const settings = await deps.getSettings();
+    const profile = activeProfile(settings);
+    const model = settings.features.ask.model || profile.model;
+    const res = await chatOnce(profile, model, 'off', SUGGEST_SYSTEM, `【网页原文】\n${req.context.slice(0, 2000)}`, deps);
+    await deps.recordUsage?.(res.promptTokens, res.completionTokens);
+    const questions = (parseTranslations(res.text) ?? []).map((q) => q.trim()).filter(Boolean).slice(0, 3);
+    return { ok: true, questions };
+  } catch (e) {
+    return { ok: false, questions: [], error: e instanceof Error ? e.message : '生成建议失败' };
+  }
 }
 
 function buildUser(context: string, question: string, history: AskRequest['history'], results: TavilyResult[]): string {
@@ -98,7 +138,8 @@ export async function ask(req: AskRequest, deps: AssistantDeps): Promise<AskResp
       return { ok: true, answer: deep ? deep.one : res.text.trim(), deep, sources, webUsed: sources.length > 0 };
     }
     const suffix = webNote ? `\n\n（${webNote}）` : '';
-    return { ok: true, answer: res.text.trim() + suffix, sources, webUsed: sources.length > 0 };
+    const { answer, followups } = parseFollowups(res.text);
+    return { ok: true, answer: answer + suffix, sources, webUsed: sources.length > 0, followups };
   } catch (e) {
     return { ok: false, answer: '', sources, webUsed: sources.length > 0, error: e instanceof Error ? e.message : '请求失败' };
   }

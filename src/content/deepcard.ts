@@ -20,14 +20,21 @@ export function renderDeepCard(
   sources: SearchSource[],
   webUsed: boolean,
   onAsk: (question?: string) => void,
+  onClose: () => void,
+  cached = false,
 ): HTMLDivElement {
   const card = el(doc, 'div', 'bt-deep-card') as HTMLDivElement;
   card.dataset.btState = 'done';
   const head = el(doc, 'div', 'bt-deep-head');
-  head.append(
-    el(doc, 'span', 'bt-deep-tag', '深读'),
-    el(doc, 'span', 'bt-deep-meta', webUsed ? `已联网核对 · ${sources.length} 个来源` : '未联网核对'),
-  );
+  const meta = cached
+    ? `已缓存 · 直接显示 · ${sources.length} 个来源`
+    : webUsed
+      ? `已联网核对 · ${sources.length} 个来源`
+      : '未联网核对';
+  const close = el(doc, 'button', 'bt-deep-close', '收起') as HTMLButtonElement;
+  close.type = 'button';
+  close.addEventListener('click', onClose);
+  head.append(el(doc, 'span', 'bt-deep-tag', '深读'), el(doc, 'span', 'bt-deep-meta', meta), close);
   card.appendChild(head);
 
   card.appendChild(el(doc, 'h4', undefined, '一句话结论'));
@@ -77,13 +84,18 @@ export function renderDeepCard(
   return card;
 }
 
-export function renderDeepError(doc: Document, message: string, onRetry: () => void): HTMLDivElement {
+export function renderDeepError(doc: Document, message: string, onRetry: () => void, onClose: () => void): HTMLDivElement {
   const card = el(doc, 'div', 'bt-deep-card') as HTMLDivElement;
   card.dataset.btState = 'error';
+  const head = el(doc, 'div', 'bt-deep-head');
+  const close = el(doc, 'button', 'bt-deep-close', '收起') as HTMLButtonElement;
+  close.type = 'button';
+  close.addEventListener('click', onClose);
+  head.append(el(doc, 'span', 'bt-deep-tag', '深读'), el(doc, 'span', 'bt-deep-meta', '生成失败'), close);
   const p = el(doc, 'p', 'bt-deep-err', message);
   const retry = el(doc, 'button', 'bt-deep-more', '重试') as HTMLButtonElement;
   retry.type = 'button';
   retry.addEventListener('click', onRetry);
-  card.append(p, retry);
+  card.append(head, p, retry);
   return card;
 }

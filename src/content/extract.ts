@@ -47,7 +47,7 @@ const BLOCK_TAGS = new Set([
   'CAPTION', 'DT', 'DD', 'SECTION', 'ARTICLE', 'MAIN', 'HEADER', 'FOOTER', 'ASIDE', 'UL', 'OL',
   'TABLE', 'TR', 'ADDRESS', 'DETAILS', 'SUMMARY', 'FIELDSET', 'FORM', 'HR',
 ]);
-const OWN_CLASSES = ['bt-trans', 'btx-wrap', 'bt-orig', 'bt-orig-host'];
+const OWN_CLASSES = ['bt-trans', 'btx-wrap', 'bt-orig', 'bt-orig-host', 'bt-deep-wrap', 'bt-deep-card'];
 
 interface Ctx {
   rootEl: Element;

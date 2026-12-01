@@ -1,5 +1,5 @@
 import { DEFAULT_FEATURES } from '../shared/constants.ts';
-import type { AskResponse, DisplayMode, FeatureKey, FeatureModel, PublicSettings, TranslateItem, TranslateResponse, WidgetPos } from '../shared/types.ts';
+import type { AskResponse, DeepCard, DisplayMode, FeatureKey, FeatureModel, PublicSettings, SearchSource, SuggestResponse, TranslateItem, TranslateResponse, WidgetPos } from '../shared/types.ts';
 import { renderDeepCard, renderDeepError, renderDeepLoading } from './deepcard.ts';
 import { Drawer } from './drawer.ts';
 import { SelectionPopover } from './select.ts';
@@ -26,6 +26,18 @@ const DEFAULT_PUBLIC: PublicSettings = {
 
 const WAVE_SIZE = 40;
 
+type DeepResult =
+  | { ok: true; deep: DeepCard; sources: SearchSource[]; webUsed: boolean }
+  | { ok: false; error: string };
+
+interface DeepState {
+  wrap: HTMLElement;
+  text: string;
+  open: boolean;
+  seen: boolean;
+  result: DeepResult | null;
+}
+
 class PageTranslator {
   private settings: PublicSettings = DEFAULT_PUBLIC;
   private status: PageStatus = 'idle';
@@ -46,7 +58,7 @@ class PageTranslator {
   private url = location.href;
   private popover: SelectionPopover | null = null;
   private drawer: Drawer | null = null;
-  private askContext = '';
+  private deep = new WeakMap<Element, DeepState>();
   private doc: Document;
 
   constructor(doc: Document) {
@@ -69,13 +81,14 @@ class PageTranslator {
     this.injector.applyDisplayMode(this.settings.displayMode);
     this.popover = new SelectionPopover(this.doc, {
       onAsk: (text, block, inTranslation) => this.askFromSelection(text, block, inTranslation),
-      onDeep: (block) => this.openDeep(block),
+      onDeep: (block) => this.toggleDeep(block),
     });
     this.drawer = new Drawer(this.doc, {
       onSend: (question) => void this.sendAsk(question),
       onWebChange: (on) => void this.send({ type: 'set-feature-web', feature: 'ask', on }),
       onOpenSettings: () => void this.send({ type: 'open-options' }),
       onOpenChange: (open) => this.widget?.update({ hidden: open }),
+      onSuggest: (context) => void this.requestSuggest(context),
     });
     this.syncWidget();
 
@@ -159,6 +172,8 @@ class PageTranslator {
     this.queued.clear();
     this.doneIds.clear();
     this.queue = [];
+    for (const el of Array.from(this.doc.querySelectorAll('.bt-deep-wrap'))) el.remove();
+    this.deep = new WeakMap();
     this.active = false;
     this.message = '';
   }
@@ -424,36 +439,45 @@ class PageTranslator {
 
   private openAsk(context: string, preset?: string): void {
     if (!this.drawer) return;
-    this.askContext = context;
     const f = this.settings.features.ask;
     this.drawer.open({
+      context,
       quote: context,
       modelLabel: this.modelLabel('ask'),
       web: f.web,
-      ghost: preset ?? '解释这段内容的含义，并说明它对我方采购选型意味着什么',
+      pageTitle: this.doc.title || location.hostname,
+      preset,
     });
   }
 
+  /** 让模型按这次选中的内容现场生成几条可追问的问题，作为输入框预填。 */
+  private async requestSuggest(context: string): Promise<void> {
+    try {
+      const res = (await chrome.runtime.sendMessage({ type: 'suggest', request: { context } })) as SuggestResponse | undefined;
+      this.drawer?.setSuggestions(res?.ok ? res.questions : []);
+    } catch {
+      this.drawer?.setSuggestions([]);
+    }
+  }
+
   private async sendAsk(question: string): Promise<void> {
-    if (!this.drawer) return;
     const drawer = this.drawer;
-    drawer.appendQuestion(question);
-    drawer.setBusy(true);
+    if (!drawer) return;
+    const context = drawer.currentContext();
+    const sessionId = drawer.appendQuestion(question);
+    drawer.setBusy(sessionId, true);
     try {
       const res = (await chrome.runtime.sendMessage({
         type: 'ask',
-        request: { feature: 'ask', context: this.askContext, question, history: drawer.history().slice(0, -1) },
+        request: { feature: 'ask', context, question, history: drawer.history().slice(0, -1) },
       })) as AskResponse | undefined;
       if (!res || !res.ok) {
-        drawer.appendError(res?.error ?? '扩展后台无响应');
+        drawer.appendError(sessionId, res?.error ?? '扩展后台无响应');
       } else {
-        drawer.appendAnswer(res.answer, res.sources, res.webUsed);
-        drawer.setGhost('它的生效时间和适用范围是什么？');
+        drawer.appendAnswer(sessionId, res.answer, res.sources, res.webUsed, res.followups ?? []);
       }
     } catch {
-      drawer.appendError('扩展后台无响应，请刷新页面');
-    } finally {
-      drawer.setBusy(false);
+      drawer.appendError(sessionId, '扩展后台无响应，请刷新页面');
     }
   }
 
@@ -480,37 +504,93 @@ class PageTranslator {
     this.openAsk(`${head}\n\n页面标题：${this.doc.title}\n网址：${location.href}`);
   }
 
-  private openDeep(block: Element | null): void {
+  /** 深读：打开 / 收起；结果留在内存里，再点开直接显示，不再请求。 */
+  private toggleDeep(block: Element | null): void {
     if (!block) return;
     const unit = this.unitOf(block);
     const text = unit ? unit.segments.join('\n') : (block.textContent ?? '').trim();
     if (!text) return;
     const anchor = unit ? this.doc.querySelector('.bt-trans[data-bt-for="' + unit.id + '"]') ?? block : block;
-    const existing = anchor.nextElementSibling;
-    if (existing && existing.classList.contains('bt-deep-card')) existing.remove();
-    const context = this.pageContext(text);
-    const loading = renderDeepLoading(this.doc);
-    anchor.after(loading);
-    const done = (res: AskResponse | undefined) => {
-      loading.remove();
-      if (!res || !res.ok || !res.deep) {
-        anchor.after(renderDeepError(this.doc, res?.error ?? '深读失败', () => this.openDeep(block)));
-        return;
+    const chip = unit ? (this.doc.querySelector('.bt-deep-chip[data-bt-deep="' + unit.id + '"]') as HTMLElement | null) : null;
+    let state = this.deep.get(anchor);
+    if (state?.open) {
+      state.open = false;
+      state.wrap.classList.remove('open');
+      if (chip) {
+        chip.classList.remove('on');
+        chip.textContent = '深读';
       }
-      anchor.after(renderDeepCard(this.doc, res.deep, res.sources, res.webUsed, (q) => this.openAsk(context, q)));
+      return;
+    }
+    if (!state) {
+      const wrap = this.doc.createElement('div');
+      wrap.className = 'bt-deep-wrap';
+      const inner = this.doc.createElement('div');
+      inner.className = 'bt-deep-inner';
+      wrap.appendChild(inner);
+      state = { wrap, text, open: false, seen: false, result: null };
+      this.deep.set(anchor, state);
+    }
+    if (state.wrap.previousElementSibling !== anchor) anchor.after(state.wrap);
+    const cached = state.seen && state.result !== null;
+    state.open = true;
+    state.seen = true;
+    state.wrap.classList.add('open');
+    if (chip) {
+      chip.classList.add('on');
+      chip.textContent = '收起';
+    }
+    if (state.result) this.renderDeepResult(state, anchor, cached);
+    else this.loadDeep(state, anchor);
+  }
+
+  private loadDeep(state: DeepState, anchor: Element): void {
+    const inner = state.wrap.firstElementChild as HTMLElement;
+    inner.textContent = '';
+    inner.appendChild(renderDeepLoading(this.doc));
+    const finish = (res: AskResponse | undefined) => {
+      state.result =
+        res && res.ok && res.deep
+          ? { ok: true, deep: res.deep, sources: res.sources, webUsed: res.webUsed }
+          : { ok: false, error: res?.error ?? '深读失败' };
+      if (state.open) this.renderDeepResult(state, anchor, false);
     };
     void chrome.runtime
-      .sendMessage({ type: 'ask', request: { feature: 'deep', context, question: '请解读这段原文' } })
-      .then((res: unknown) => done(res as AskResponse | undefined))
-      .catch(() => done(undefined));
+      .sendMessage({ type: 'ask', request: { feature: 'deep', context: this.pageContext(state.text), question: '请解读这段原文' } })
+      .then((res: unknown) => finish(res as AskResponse | undefined))
+      .catch(() => finish(undefined));
+  }
+
+  private renderDeepResult(state: DeepState, anchor: Element, cached: boolean): void {
+    const inner = state.wrap.firstElementChild as HTMLElement;
+    const result = state.result;
+    inner.textContent = '';
+    if (!result) return;
+    if (!result.ok) {
+      inner.appendChild(
+        renderDeepError(
+          this.doc,
+          result.error,
+          () => {
+            state.result = null;
+            this.loadDeep(state, anchor);
+          },
+          () => this.toggleDeep(anchor),
+        ),
+      );
+      return;
+    }
+    const context = this.pageContext(state.text);
+    inner.appendChild(
+      renderDeepCard(this.doc, result.deep, result.sources, result.webUsed, (q) => this.openAsk(context, q), () => this.toggleDeep(anchor), cached),
+    );
   }
 
   private onClick(e: Event): void {
     const target = e.target as Element | null;
     const chip = target?.closest?.('.bt-deep-chip') as HTMLElement | null;
     if (chip) {
-      const unit = chip.dataset.btDeep ? this.units.get(chip.dataset.btDeep) : undefined;
-      this.openDeep(unit ? unit.el : chip.closest('.bt-trans'));
+      this.toggleDeep(chip);
       return;
     }
     const block = target?.closest?.('.bt-trans[data-bt-state="error"]') as HTMLElement | null;
@@ -525,7 +605,7 @@ class PageTranslator {
   private isOwnNode(node: Node): boolean {
     const el = node.nodeType === 1 ? (node as Element) : node.parentElement;
     if (!el) return false;
-    return Boolean(el.closest('.bt-trans, #bt-widget-host, #bt-drawer-host, #bt-select-host'));
+    return Boolean(el.closest('.bt-trans, .bt-deep-wrap, #bt-widget-host, #bt-drawer-host, #bt-select-host'));
   }
 
   private watchNavigation(): void {
