@@ -1,6 +1,10 @@
 import type { BrowserContext, Page } from '@playwright/test';
+import fs from 'node:fs';
 import { expect, test } from './fixtures.ts';
 import { ARTICLE_HTML } from './article.ts';
+
+// 截图只是测试产物，不进仓库；目录不随仓库走，先建好
+fs.mkdirSync('shots', { recursive: true });
 
 const ball = '#bt-widget-host .ball';
 const pending = '.bt-trans[data-bt-state="pending"]';

@@ -1,6 +1,9 @@
 node_modules/
 dist/
 dist-e2e/
+dist-safari/
+shots/
 test-results/
+.release-notes-*.md
 *.zip
 .DS_Store
