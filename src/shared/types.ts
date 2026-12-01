@@ -1,21 +1,37 @@
 export type DisplayMode = 'bilingual' | 'translation-only';
 export type ReasoningEffort = 'low' | 'medium' | 'high' | 'xhigh' | 'max' | 'off';
 export type WidgetPosition = 'bottom-right' | 'bottom-left' | 'right-middle';
+export type ApiProtocol = 'openai' | 'anthropic';
 
-export interface PublicSettings {
+export interface ApiProfile {
+  id: string;
+  label: string;
+  protocol: ApiProtocol;
+  baseUrl: string;
+  apiKey: string;
   model: string;
   reasoningEffort: ReasoningEffort;
+}
+
+export interface ActiveProfileInfo {
+  label: string;
+  protocol: ApiProtocol;
+  model: string;
+}
+
+export interface PublicSettings {
   displayMode: DisplayMode;
   alwaysTranslateHosts: string[];
   disabledHosts: string[];
   widgetPosition: WidgetPosition;
   concurrency: number;
   hasApiKey: boolean;
+  activeProfile: ActiveProfileInfo | null;
 }
 
 export interface Settings extends PublicSettings {
-  apiKey: string;
-  baseUrl: string;
+  profiles: ApiProfile[];
+  activeProfileId: string;
 }
 
 export interface TranslateItem {

@@ -1,19 +1,53 @@
-import type { Settings } from './types.ts';
+import type { ApiProfile, ApiProtocol, Settings } from './types.ts';
 
 export const TARGET_LANG = 'zh-CN';
+export const DEFAULT_BASE_URL = 'https://api.minimaxi.com/v1';
+export const DEFAULT_MODEL = 'MiniMax-M3.1-Flash';
+
+export function defaultProfile(): ApiProfile {
+  return {
+    id: 'p1',
+    label: 'MiniMax',
+    protocol: 'openai',
+    baseUrl: DEFAULT_BASE_URL,
+    apiKey: '',
+    model: DEFAULT_MODEL,
+    reasoningEffort: 'medium',
+  };
+}
 
 export const DEFAULT_SETTINGS: Settings = {
-  apiKey: '',
-  baseUrl: 'https://api.minimaxi.com/v1',
-  model: 'MiniMax-M3.1-Flash',
-  reasoningEffort: 'medium',
+  profiles: [defaultProfile()],
+  activeProfileId: 'p1',
   displayMode: 'bilingual',
   alwaysTranslateHosts: [],
   disabledHosts: [],
   widgetPosition: 'bottom-right',
   concurrency: 8,
   hasApiKey: false,
+  activeProfile: null,
 };
+
+export interface ProviderPreset {
+  label: string;
+  protocol: ApiProtocol;
+  baseUrl: string;
+  models: string[];
+}
+
+// 预设只填协议与基址；模型建议以「拉取列表」拿到的为准
+export const PROVIDER_PRESETS: ProviderPreset[] = [
+  { label: 'MiniMax（国内）', protocol: 'openai', baseUrl: 'https://api.minimaxi.com/v1', models: ['MiniMax-M3.1-Flash', 'MiniMax-M3'] },
+  { label: 'MiniMax（国际）', protocol: 'openai', baseUrl: 'https://api.minimax.io/v1', models: ['MiniMax-M3.1-Flash', 'MiniMax-M3'] },
+  { label: 'MiniMax（Anthropic 协议）', protocol: 'anthropic', baseUrl: 'https://api.minimaxi.com/anthropic', models: ['MiniMax-M3.1-Flash', 'MiniMax-M3'] },
+  { label: 'DeepSeek', protocol: 'openai', baseUrl: 'https://api.deepseek.com/v1', models: ['deepseek-chat', 'deepseek-reasoner'] },
+  { label: 'Moonshot（Kimi）', protocol: 'openai', baseUrl: 'https://api.moonshot.cn/v1', models: [] },
+  { label: '智谱 GLM', protocol: 'openai', baseUrl: 'https://open.bigmodel.cn/api/paas/v4', models: [] },
+  { label: '通义千问（DashScope）', protocol: 'openai', baseUrl: 'https://dashscope.aliyuncs.com/compatible-mode/v1', models: [] },
+  { label: 'OpenRouter', protocol: 'openai', baseUrl: 'https://openrouter.ai/api/v1', models: [] },
+  { label: 'Anthropic（Claude）', protocol: 'anthropic', baseUrl: 'https://api.anthropic.com', models: [] },
+  { label: '自定义', protocol: 'openai', baseUrl: '', models: [] },
+];
 
 export const LIMITS = {
   firstBatchItems: 3,

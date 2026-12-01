@@ -64,7 +64,7 @@
 ```json @file package.json
 {
   "name": "bilingual-translate",
-  "version": "0.6.0",
+  "version": "0.7.0",
   "private": true,
   "type": "module",
   "description": "把外文网页翻译成中文，原文与译文上下对照的 Chrome 扩展",
@@ -173,7 +173,7 @@ if (watch) {
 {
   "manifest_version": 3,
   "name": "双语对照翻译",
-  "version": "0.6.0",
+  "version": "0.7.0",
   "description": "把外文网页翻译成中文，原文与译文上下对照。",
   "permissions": ["storage", "unlimitedStorage"],
   "host_permissions": [
@@ -375,21 +375,37 @@ Expected: FAIL，提示找不到 `../src/shared/lang.ts` / `../src/shared/hash.t
 export type DisplayMode = 'bilingual' | 'translation-only';
 export type ReasoningEffort = 'low' | 'medium' | 'high' | 'xhigh' | 'max' | 'off';
 export type WidgetPosition = 'bottom-right' | 'bottom-left' | 'right-middle';
+export type ApiProtocol = 'openai' | 'anthropic';
 
-export interface PublicSettings {
+export interface ApiProfile {
+  id: string;
+  label: string;
+  protocol: ApiProtocol;
+  baseUrl: string;
+  apiKey: string;
   model: string;
   reasoningEffort: ReasoningEffort;
+}
+
+export interface ActiveProfileInfo {
+  label: string;
+  protocol: ApiProtocol;
+  model: string;
+}
+
+export interface PublicSettings {
   displayMode: DisplayMode;
   alwaysTranslateHosts: string[];
   disabledHosts: string[];
   widgetPosition: WidgetPosition;
   concurrency: number;
   hasApiKey: boolean;
+  activeProfile: ActiveProfileInfo | null;
 }
 
 export interface Settings extends PublicSettings {
-  apiKey: string;
-  baseUrl: string;
+  profiles: ApiProfile[];
+  activeProfileId: string;
 }
 
 export interface TranslateItem {
@@ -429,22 +445,56 @@ export type TranslateResponse =
 ```
 
 ```ts @file src/shared/constants.ts
-import type { Settings } from './types.ts';
+import type { ApiProfile, ApiProtocol, Settings } from './types.ts';
 
 export const TARGET_LANG = 'zh-CN';
+export const DEFAULT_BASE_URL = 'https://api.minimaxi.com/v1';
+export const DEFAULT_MODEL = 'MiniMax-M3.1-Flash';
+
+export function defaultProfile(): ApiProfile {
+  return {
+    id: 'p1',
+    label: 'MiniMax',
+    protocol: 'openai',
+    baseUrl: DEFAULT_BASE_URL,
+    apiKey: '',
+    model: DEFAULT_MODEL,
+    reasoningEffort: 'medium',
+  };
+}
 
 export const DEFAULT_SETTINGS: Settings = {
-  apiKey: '',
-  baseUrl: 'https://api.minimaxi.com/v1',
-  model: 'MiniMax-M3.1-Flash',
-  reasoningEffort: 'medium',
+  profiles: [defaultProfile()],
+  activeProfileId: 'p1',
   displayMode: 'bilingual',
   alwaysTranslateHosts: [],
   disabledHosts: [],
   widgetPosition: 'bottom-right',
   concurrency: 8,
   hasApiKey: false,
+  activeProfile: null,
 };
+
+export interface ProviderPreset {
+  label: string;
+  protocol: ApiProtocol;
+  baseUrl: string;
+  models: string[];
+}
+
+// 预设只填协议与基址；模型建议以「拉取列表」拿到的为准
+export const PROVIDER_PRESETS: ProviderPreset[] = [
+  { label: 'MiniMax（国内）', protocol: 'openai', baseUrl: 'https://api.minimaxi.com/v1', models: ['MiniMax-M3.1-Flash', 'MiniMax-M3'] },
+  { label: 'MiniMax（国际）', protocol: 'openai', baseUrl: 'https://api.minimax.io/v1', models: ['MiniMax-M3.1-Flash', 'MiniMax-M3'] },
+  { label: 'MiniMax（Anthropic 协议）', protocol: 'anthropic', baseUrl: 'https://api.minimaxi.com/anthropic', models: ['MiniMax-M3.1-Flash', 'MiniMax-M3'] },
+  { label: 'DeepSeek', protocol: 'openai', baseUrl: 'https://api.deepseek.com/v1', models: ['deepseek-chat', 'deepseek-reasoner'] },
+  { label: 'Moonshot（Kimi）', protocol: 'openai', baseUrl: 'https://api.moonshot.cn/v1', models: [] },
+  { label: '智谱 GLM', protocol: 'openai', baseUrl: 'https://open.bigmodel.cn/api/paas/v4', models: [] },
+  { label: '通义千问（DashScope）', protocol: 'openai', baseUrl: 'https://dashscope.aliyuncs.com/compatible-mode/v1', models: [] },
+  { label: 'OpenRouter', protocol: 'openai', baseUrl: 'https://openrouter.ai/api/v1', models: [] },
+  { label: 'Anthropic（Claude）', protocol: 'anthropic', baseUrl: 'https://api.anthropic.com', models: [] },
+  { label: '自定义', protocol: 'openai', baseUrl: '', models: [] },
+];
 
 export const LIMITS = {
   firstBatchItems: 3,
@@ -1551,38 +1601,64 @@ export function installFakeChrome(): FakeStorage {
 ```ts @file tests/settings.test.ts
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { getPublicSettings, getSettings, saveSettings } from '../src/background/settings.ts';
+import { activeProfile, getPublicSettings, getSettings, saveSettings } from '../src/background/settings.ts';
 import { installFakeChrome } from './fake-chrome.ts';
 
-test('默认值：M3.1-Flash + max 思考 + 国内基址', async () => {
+test('默认值：一套 MiniMax 配置、M3.1-Flash、中等思考、并发 8', async () => {
   installFakeChrome();
   const s = await getSettings();
-  assert.equal(s.model, 'MiniMax-M3.1-Flash');
-  assert.equal(s.reasoningEffort, 'medium');
-  assert.equal(s.baseUrl, 'https://api.minimaxi.com/v1');
-  assert.equal(s.displayMode, 'bilingual');
+  assert.equal(s.profiles.length, 1);
+  const p = activeProfile(s);
+  assert.equal(p.protocol, 'openai');
+  assert.equal(p.baseUrl, 'https://api.minimaxi.com/v1');
+  assert.equal(p.model, 'MiniMax-M3.1-Flash');
+  assert.equal(p.reasoningEffort, 'medium');
   assert.equal(s.concurrency, 8);
-  assert.deepEqual(s.alwaysTranslateHosts, []);
+  assert.equal(s.displayMode, 'bilingual');
 });
 
-test('公开设置不含 Key 与基址', async () => {
+test('公开设置不含 Key，只带当前配置的摘要', async () => {
   installFakeChrome();
-  await saveSettings({ apiKey: 'secret', baseUrl: 'https://example.com/v1' });
+  await saveSettings({ profiles: [{ id: 'p1', label: 'x', protocol: 'openai', baseUrl: 'https://example.com/v1', apiKey: 'secret', model: 'm', reasoningEffort: 'medium' }], activeProfileId: 'p1' });
   const pub = await getPublicSettings();
-  assert.equal('apiKey' in pub, false);
-  assert.equal('baseUrl' in pub, false);
+  assert.equal('profiles' in pub, false);
+  assert.equal(JSON.stringify(pub).includes('secret'), false);
   assert.equal(pub.hasApiKey, true);
+  assert.deepEqual(pub.activeProfile, { label: 'x', protocol: 'openai', model: 'm' });
 });
 
-test('保存是合并，未给的字段保持默认', async () => {
-  installFakeChrome();
-  await saveSettings({ model: 'MiniMax-M3' });
-  await saveSettings({ apiKey: 'k' });
+test('旧版单 Key 设置迁移成一套配置', async () => {
+  const storage = installFakeChrome();
+  await storage.set({
+    settings: { apiKey: 'old-key', baseUrl: 'https://api.deepseek.com/v1', model: 'deepseek-chat', reasoningEffort: 'high' },
+  });
   const s = await getSettings();
-  assert.equal(s.model, 'MiniMax-M3');
-  assert.equal(s.apiKey, 'k');
-  assert.equal(s.reasoningEffort, 'medium');
-  assert.equal(s.hasApiKey, true);
+  const p = activeProfile(s);
+  assert.equal(p.apiKey, 'old-key');
+  assert.equal(p.baseUrl, 'https://api.deepseek.com/v1');
+  assert.equal(p.model, 'deepseek-chat');
+  assert.equal(p.reasoningEffort, 'high');
+});
+
+test('多套配置：保存后按 id 切换当前配置', async () => {
+  installFakeChrome();
+  await saveSettings({
+    profiles: [
+      { id: 'a', label: 'A', protocol: 'openai', baseUrl: 'https://a/v1', apiKey: 'ka', model: 'ma', reasoningEffort: 'medium' },
+      { id: 'b', label: 'B', protocol: 'anthropic', baseUrl: 'https://b', apiKey: 'kb', model: 'mb', reasoningEffort: 'medium' },
+    ],
+    activeProfileId: 'b',
+  });
+  const s = await getSettings();
+  assert.equal(activeProfile(s).label, 'B');
+  assert.equal(activeProfile(s).protocol, 'anthropic');
+});
+
+test('activeProfileId 指向不存在的配置时回落到第一套', async () => {
+  installFakeChrome();
+  await saveSettings({ activeProfileId: 'missing' });
+  const s = await getSettings();
+  assert.equal(activeProfile(s).id, s.profiles[0]!.id);
 });
 ```
 
@@ -1627,21 +1703,59 @@ Expected: FAIL，提示找不到 `../src/background/settings.ts` / `usage.ts`。
 - [ ] **Step 3: 写实现**
 
 ```ts @file src/background/settings.ts
-import { DEFAULT_SETTINGS } from '../shared/constants.ts';
-import type { PublicSettings, Settings } from '../shared/types.ts';
+import { DEFAULT_SETTINGS, defaultProfile } from '../shared/constants.ts';
+import type { ApiProfile, PublicSettings, ReasoningEffort, Settings } from '../shared/types.ts';
 
 const KEY = 'settings';
 
-export async function getSettings(): Promise<Settings> {
-  const raw = (await chrome.storage.local.get(KEY))[KEY] as Partial<Settings> | undefined;
+interface LegacySettings {
+  apiKey?: string;
+  baseUrl?: string;
+  model?: string;
+  reasoningEffort?: ReasoningEffort;
+}
+
+function migrate(raw: (Partial<Settings> & LegacySettings) | undefined): Settings {
   const merged: Settings = { ...DEFAULT_SETTINGS, ...(raw ?? {}) };
-  merged.hasApiKey = merged.apiKey.trim().length > 0;
+  // 存量设置里没有 profiles 字段（单 Key 时代）才迁移
+  if (!Array.isArray(raw?.profiles) || !raw.profiles.length) {
+    // 旧版单 Key 设置迁移成一套配置
+    const base = defaultProfile();
+    merged.profiles = [
+      {
+        ...base,
+        baseUrl: raw?.baseUrl ?? base.baseUrl,
+        apiKey: raw?.apiKey ?? '',
+        model: raw?.model ?? base.model,
+        reasoningEffort: raw?.reasoningEffort ?? base.reasoningEffort,
+      },
+    ];
+  }
+  if (!merged.profiles.some((p) => p.id === merged.activeProfileId)) merged.activeProfileId = merged.profiles[0]!.id;
   return merged;
 }
 
+export function activeProfile(settings: Settings): ApiProfile {
+  return settings.profiles.find((p) => p.id === settings.activeProfileId) ?? settings.profiles[0]!;
+}
+
+export async function getSettings(): Promise<Settings> {
+  const raw = (await chrome.storage.local.get(KEY))[KEY] as (Partial<Settings> & LegacySettings) | undefined;
+  return migrate(raw);
+}
+
 export async function getPublicSettings(): Promise<PublicSettings> {
-  const { apiKey: _apiKey, baseUrl: _baseUrl, ...pub } = await getSettings();
-  return pub;
+  const settings = await getSettings();
+  const profile = activeProfile(settings);
+  return {
+    displayMode: settings.displayMode,
+    alwaysTranslateHosts: settings.alwaysTranslateHosts,
+    disabledHosts: settings.disabledHosts,
+    widgetPosition: settings.widgetPosition,
+    concurrency: settings.concurrency,
+    hasApiKey: profile.apiKey.trim().length > 0,
+    activeProfile: { label: profile.label, protocol: profile.protocol, model: profile.model },
+  };
 }
 
 export async function saveSettings(patch: Partial<Settings>): Promise<Settings> {
@@ -1995,8 +2109,8 @@ import {
 } from '../src/background/translator.ts';
 import { TranslationCache } from '../src/background/cache.ts';
 import { TaskQueue } from '../src/background/queue.ts';
-import { DEFAULT_SETTINGS } from '../src/shared/constants.ts';
-import type { Settings, TranslateItem } from '../src/shared/types.ts';
+import { DEFAULT_SETTINGS, defaultProfile } from '../src/shared/constants.ts';
+import type { ApiProfile, Settings, TranslateItem } from '../src/shared/types.ts';
 import { installFakeChrome } from './fake-chrome.ts';
 
 type FetchMock = (url: string, init: RequestInit) => Promise<Response>;
@@ -2019,15 +2133,11 @@ function baseResp(code: number, msg = 'err'): Response {
   });
 }
 
-function makeDeps(settings: Partial<Settings>, fetchMock: FetchMock) {
-  return {
-    fetch: ((url: string, init: RequestInit) => fetchMock(url, init)) as unknown as typeof fetch,
-    getSettings: async (): Promise<Settings> => ({ ...DEFAULT_SETTINGS, apiKey: 'k', ...settings }),
-    cache: new TranslationCache(installFakeChrome()),
-    queue: makeQueue(),
-    sleep: async () => {},
-    recordUsage: async () => {},
-  };
+function anthropicResponse(texts: string[]): Response {
+  return new Response(
+    JSON.stringify({ content: [{ type: 'text', text: JSON.stringify(texts) }], usage: { input_tokens: 5, output_tokens: 6 } }),
+    { status: 200, headers: { 'Content-Type': 'application/json' } },
+  );
 }
 
 function makeQueue(): TaskQueue & { rateLimitCalls: number } {
@@ -2041,9 +2151,22 @@ function makeQueue(): TaskQueue & { rateLimitCalls: number } {
   return queue;
 }
 
+function makeDeps(profile: Partial<ApiProfile>, fetchMock: FetchMock) {
+  const p: ApiProfile = { ...defaultProfile(), apiKey: 'k', ...profile };
+  const settings: Settings = { ...DEFAULT_SETTINGS, profiles: [p], activeProfileId: p.id };
+  return {
+    fetch: ((url: string, init: RequestInit) => fetchMock(url, init)) as unknown as typeof fetch,
+    getSettings: async (): Promise<Settings> => settings,
+    cache: new TranslationCache(installFakeChrome()),
+    queue: makeQueue(),
+    sleep: async () => {},
+    recordUsage: async () => {},
+  };
+}
+
 function textsOf(init: RequestInit): string[] {
   const body = JSON.parse(String(init.body)) as { messages: Array<{ content: string }> };
-  return JSON.parse(body.messages[1]!.content) as string[];
+  return JSON.parse(body.messages[body.messages.length - 1]!.content) as string[];
 }
 
 test('正常返回：按 id 对齐，二次调用命中缓存不再请求', async () => {
@@ -2068,17 +2191,18 @@ test('正常返回：按 id 对齐，二次调用命中缓存不再请求', asyn
   assert.equal(calls.length, 1);
 });
 
-test('思考参数按模型映射', () => {
+test('思考参数只对 MiniMax M3 / M3.1 生效', () => {
   resetTranslatorState();
   assert.deepEqual(thinkingParams('MiniMax-M3.1-Flash', 'max'), { reasoning_effort: 'max' });
   assert.deepEqual(thinkingParams('MiniMax-M3.1-Flash', 'low'), { reasoning_effort: 'low' });
   assert.deepEqual(thinkingParams('MiniMax-M3', 'off'), { thinking: { type: 'disabled' } });
   assert.deepEqual(thinkingParams('MiniMax-M3', 'max'), { thinking: { type: 'adaptive' } });
+  assert.deepEqual(thinkingParams('deepseek-chat', 'max'), {});
   assert.deepEqual(thinkingParams('Other-Model', 'max'), {});
 });
 
 test('请求体：模型、系统提示词、用户 JSON、思考参数', () => {
-  const body = buildRequestBody(['x'], { ...DEFAULT_SETTINGS, apiKey: 'k' }, { reasoning_effort: 'max' });
+  const body = buildRequestBody(['x'], { ...defaultProfile(), apiKey: 'k' }, { reasoning_effort: 'max' });
   assert.equal(body.model, 'MiniMax-M3.1-Flash');
   assert.equal(body.reasoning_effort, 'max');
   assert.equal(body.stream, false);
@@ -2094,6 +2218,32 @@ test('解析：代码块包裹、前后有废话、对象形式', () => {
   assert.equal(parseTranslations('not json'), null);
   assert.equal(parseTranslations('["a", 1]'), null);
   assert.equal(parseTranslations(42), null);
+});
+
+test('Anthropic 协议：走 /v1/messages，用 x-api-key，按文本块解析', async () => {
+  resetTranslatorState();
+  const calls: Array<{ url: string; headers: Record<string, string>; body: Record<string, unknown> }> = [];
+  const deps = makeDeps({ protocol: 'anthropic', baseUrl: 'https://api.anthropic.com', model: 'claude-sonnet-4-5' }, async (url, init) => {
+    calls.push({ url, headers: init.headers as Record<string, string>, body: JSON.parse(String(init.body)) as Record<string, unknown> });
+    return anthropicResponse(textsOf(init).map((t) => `译:${t}`));
+  });
+  const res = await translateItems([{ id: 'a', text: 'one' }], deps);
+  assert.equal(res.ok, true);
+  if (res.ok) assert.deepEqual(res.results, [{ id: 'a', text: '译:one' }]);
+  assert.equal(calls[0]!.url, 'https://api.anthropic.com/v1/messages');
+  assert.equal(calls[0]!.headers['x-api-key'], 'k');
+  assert.equal(calls[0]!.headers['anthropic-version'], '2023-06-01');
+  assert.equal(calls[0]!.headers['anthropic-dangerous-direct-browser-access'], 'true');
+  assert.equal(calls[0]!.body.model, 'claude-sonnet-4-5');
+  assert.equal('thinking' in calls[0]!.body, false);
+});
+
+test('Anthropic 协议：401 映射为 auth', async () => {
+  resetTranslatorState();
+  const deps = makeDeps({ protocol: 'anthropic', baseUrl: 'https://api.anthropic.com' }, async () => new Response('{}', { status: 401 }));
+  const res = await translateItems([{ id: 'a', text: '1' }], deps);
+  assert.equal(res.ok, false);
+  if (!res.ok) assert.equal(res.error.code, 'auth');
 });
 
 test('长度不一致：重试一次后拆半', async () => {
@@ -2115,14 +2265,7 @@ test('一条敏感内容只失败它自己，同批其它条目照常翻译', as
     if (texts.includes('BAD')) return baseResp(1026, 'sensitive');
     return okResponse(texts.map((t) => `译:${t}`));
   });
-  const res = await translateItems(
-    [
-      { id: 'a', text: 'BAD' },
-      { id: 'b', text: 'good1' },
-      { id: 'c', text: 'good2' },
-    ],
-    deps,
-  );
+  const res = await translateItems([{ id: 'a', text: 'BAD' }, { id: 'b', text: 'good1' }, { id: 'c', text: 'good2' }], deps);
   assert.equal(res.ok, true);
   if (res.ok) {
     assert.deepEqual(res.results.map((r) => r.id).sort(), ['b', 'c']);
@@ -2150,7 +2293,7 @@ test('401 → 致命错误 auth', async () => {
   if (!res.ok) assert.equal(res.error.code, 'auth');
 });
 
-test('429：退避重试 3 次后该批失败', async () => {
+test('429：退避重试 3 次后该批失败，并触发限流减半', async () => {
   resetTranslatorState();
   let n = 0;
   const deps = makeDeps({}, async () => {
@@ -2191,10 +2334,9 @@ test('2013 + 思考参数：去掉参数重试一次并记住', async () => {
 
 test('未设置 Key：不发请求', async () => {
   resetTranslatorState();
-  const deps = makeDeps({}, async () => {
+  const deps = makeDeps({ apiKey: '' }, async () => {
     throw new Error('should not fetch');
   });
-  deps.getSettings = async () => ({ ...DEFAULT_SETTINGS });
   const res = await translateItems([{ id: 'a', text: '1' }], deps);
   assert.equal(res.ok, false);
   if (!res.ok) assert.equal(res.error.code, 'no-key');
@@ -2282,6 +2424,7 @@ export class TaskQueue {
 import { LIMITS, SYSTEM_PROMPT, TARGET_LANG } from '../shared/constants.ts';
 import { sha256Hex } from '../shared/hash.ts';
 import type {
+  ApiProfile,
   FailedItem,
   ReasoningEffort,
   Settings,
@@ -2293,6 +2436,7 @@ import type {
 import { planBatches } from '../content/batcher.ts';
 import { TranslationCache } from './cache.ts';
 import { TaskQueue } from './queue.ts';
+import { activeProfile } from './settings.ts';
 import { recordUsage as defaultRecordUsage } from './usage.ts';
 
 export class FatalError extends Error {
@@ -2338,6 +2482,7 @@ export function resetTranslatorState(): void {
   unsupportedThinking.clear();
 }
 
+// 思考参数只对 MiniMax M3 / M3.1 生效；其它厂商的模型一律不传
 export function thinkingParams(model: string, effort: ReasoningEffort): Record<string, unknown> {
   if (unsupportedThinking.has(model)) return {};
   if (/m3\.1/i.test(model)) return { reasoning_effort: effort === 'off' ? 'low' : effort };
@@ -2345,9 +2490,9 @@ export function thinkingParams(model: string, effort: ReasoningEffort): Record<s
   return {};
 }
 
-export function buildRequestBody(texts: string[], settings: Settings, thinking: Record<string, unknown>): Record<string, unknown> {
+export function buildRequestBody(texts: string[], profile: ApiProfile, thinking: Record<string, unknown>): Record<string, unknown> {
   return {
-    model: settings.model,
+    model: profile.model,
     messages: [
       { role: 'system', content: SYSTEM_PROMPT },
       { role: 'user', content: JSON.stringify(texts) },
@@ -2433,15 +2578,15 @@ interface ChatResponse {
   usage?: { prompt_tokens?: number; completion_tokens?: number };
 }
 
-async function callModel(texts: string[], settings: Settings, deps: TranslatorDeps, allowThinking = true, record = true): Promise<string[]> {
-  const thinking = allowThinking ? thinkingParams(settings.model, settings.reasoningEffort) : {};
+async function callOpenAI(texts: string[], profile: ApiProfile, deps: TranslatorDeps, allowThinking: boolean, record: boolean): Promise<string[]> {
+  const thinking = allowThinking ? thinkingParams(profile.model, profile.reasoningEffort) : {};
   const hadThinking = Object.keys(thinking).length > 0;
   const res = await postJson(
-    `${settings.baseUrl.replace(/\/+$/, '')}/chat/completions`,
+    `${profile.baseUrl.replace(/\/+$/, '')}/chat/completions`,
     {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${settings.apiKey}` },
-      body: JSON.stringify(buildRequestBody(texts, settings, thinking)),
+      headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${profile.apiKey}` },
+      body: JSON.stringify(buildRequestBody(texts, profile, thinking)),
     },
     deps,
   );
@@ -2453,8 +2598,8 @@ async function callModel(texts: string[], settings: Settings, deps: TranslatorDe
   const code = json.base_resp?.status_code ?? 0;
   if (code !== 0) {
     if (code === 2013 && hadThinking) {
-      unsupportedThinking.add(settings.model);
-      return callModel(texts, settings, deps, false, record);
+      unsupportedThinking.add(profile.model);
+      return callOpenAI(texts, profile, deps, false, record);
     }
     throw mapBaseResp(code, json.base_resp?.status_msg, hadThinking);
   }
@@ -2465,6 +2610,83 @@ async function callModel(texts: string[], settings: Settings, deps: TranslatorDe
     await record_(json.usage?.prompt_tokens ?? 0, json.usage?.completion_tokens ?? 0);
   }
   return parsed;
+}
+
+interface AnthropicResponse {
+  content?: Array<{ type?: string; text?: string }>;
+  usage?: { input_tokens?: number; output_tokens?: number };
+  error?: { type?: string; message?: string };
+}
+
+function mapAnthropicError(type: string | undefined, message: string | undefined): Error {
+  switch (type) {
+    case 'authentication_error':
+    case 'permission_error':
+      return new FatalError('auth', 'API Key 无效或无权限');
+    case 'rate_limit_error':
+      return new RetryableError('rate-limit', '请求过于频繁，请稍后重试');
+    case 'overloaded_error':
+      return new RetryableError('network', '服务繁忙，请稍后重试');
+    case 'invalid_request_error':
+      return new SplitError('format', message ?? '请求参数错误');
+    default:
+      return new RetryableError('network', message ?? '服务暂时不可用，请稍后重试');
+  }
+}
+
+function anthropicUrl(baseUrl: string, path: string): string {
+  const root = baseUrl.replace(/\/+$/, '');
+  return root.endsWith('/v1') ? `${root}${path}` : `${root}/v1${path}`;
+}
+
+async function callAnthropic(texts: string[], profile: ApiProfile, deps: TranslatorDeps, record: boolean): Promise<string[]> {
+  const res = await postJson(
+    anthropicUrl(profile.baseUrl, '/messages'),
+    {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        'x-api-key': profile.apiKey,
+        'anthropic-version': '2023-06-01',
+        // 浏览器 / 扩展环境直连 Anthropic 协议端点必须带这个头
+        'anthropic-dangerous-direct-browser-access': 'true',
+      },
+      body: JSON.stringify({
+        model: profile.model,
+        max_tokens: 32768,
+        system: SYSTEM_PROMPT,
+        messages: [{ role: 'user', content: JSON.stringify(texts) }],
+      }),
+    },
+    deps,
+  );
+  if (res.status === 401 || res.status === 403) throw new FatalError('auth', 'API Key 无效或无权限');
+  if (res.status === 429) throw new RetryableError('rate-limit', '请求过于频繁，请稍后重试');
+  if (res.status === 400) throw new SplitError('format', '请求参数错误');
+  if (res.status === 529) throw new RetryableError('network', '服务繁忙，请稍后重试');
+  if (!res.ok) throw new RetryableError('network', `服务暂时不可用（HTTP ${res.status}）`);
+
+  const json = (await res.json()) as AnthropicResponse;
+  if (json.error) throw mapAnthropicError(json.error.type, json.error.message);
+  const text = (json.content ?? [])
+    .filter((block) => block.type === 'text')
+    .map((block) => block.text ?? '')
+    .join('');
+  const parsed = parseTranslations(text);
+  if (!parsed || parsed.length !== texts.length) throw new SplitError('format', '模型返回格式不正确');
+  if (record) {
+    const record_ = deps.recordUsage ?? defaultRecordUsage;
+    await record_(json.usage?.input_tokens ?? 0, json.usage?.output_tokens ?? 0);
+  }
+  return parsed;
+}
+
+async function callModel(texts: string[], settings: Settings, deps: TranslatorDeps, allowThinking = true, record = true): Promise<string[]> {
+  const profile = activeProfile(settings);
+  if (!profile.apiKey.trim()) throw new FatalError('no-key', '未设置 API Key');
+  return profile.protocol === 'anthropic'
+    ? callAnthropic(texts, profile, deps, record)
+    : callOpenAI(texts, profile, deps, allowThinking, record);
 }
 
 async function attemptWithRetries(items: TranslateItem[], settings: Settings, deps: TranslatorDeps): Promise<TranslateResult[]> {
@@ -2533,11 +2755,12 @@ interface Miss {
 
 export async function translateItems(items: TranslateItem[], deps: TranslatorDeps): Promise<TranslateResponse> {
   const settings = await deps.getSettings();
-  if (!settings.apiKey.trim()) return { ok: false, error: { code: 'no-key', message: '未设置 API Key' } };
+  const profile = activeProfile(settings);
+  if (!profile.apiKey.trim()) return { ok: false, error: { code: 'no-key', message: '未设置 API Key' } };
   if (!items.length) return { ok: true, results: [], failed: [] };
 
   const hashes = await Promise.all(
-    items.map((it) => sha256Hex(`${settings.model}\u0000${settings.reasoningEffort}\u0000${TARGET_LANG}\u0000${it.text}`)),
+    items.map((it) => sha256Hex(`${profile.protocol}\u0000${profile.model}\u0000${profile.reasoningEffort}\u0000${TARGET_LANG}\u0000${it.text}`)),
   );
   const cached = await deps.cache.getMany(hashes);
   const results: TranslateResult[] = [];
@@ -2591,12 +2814,13 @@ export async function translateItems(items: TranslateItem[], deps: TranslatorDep
 
 export async function testConnection(deps: TranslatorDeps): Promise<{ ok: boolean; message: string; latencyMs: number }> {
   const settings = await deps.getSettings();
+  const profile = activeProfile(settings);
   const now = deps.now ?? Date.now;
   const t0 = now();
-  if (!settings.apiKey.trim()) return { ok: false, message: '未设置 API Key', latencyMs: 0 };
+  if (!profile.apiKey.trim()) return { ok: false, message: '未设置 API Key', latencyMs: 0 };
   try {
     await callModel(['Hello'], settings, deps, true, false);
-    return { ok: true, message: `连接成功（${settings.model}）`, latencyMs: now() - t0 };
+    return { ok: true, message: `连接成功（${profile.model}）`, latencyMs: now() - t0 };
   } catch (e) {
     return { ok: false, message: e instanceof Error ? e.message : '连接失败', latencyMs: now() - t0 };
   }
@@ -2641,12 +2865,19 @@ import { LIMITS } from '../shared/constants.ts';
 import type { DisplayMode, Settings, TranslateItem } from '../shared/types.ts';
 import { TranslationCache } from './cache.ts';
 import { TaskQueue } from './queue.ts';
-import { getPublicSettings, getSettings, saveSettings } from './settings.ts';
+import { activeProfile, getPublicSettings, getSettings, saveSettings } from './settings.ts';
 import { testConnection, translateItems, type TranslatorDeps } from './translator.ts';
 import { getUsage } from './usage.ts';
 
 const cache = new TranslationCache(chrome.storage.local);
 const queue = new TaskQueue(LIMITS.concurrency);
+const deps: TranslatorDeps = {
+  fetch: (input, init) => fetch(input, init),
+  getSettings,
+  cache,
+  queue,
+  sleep: (ms) => new Promise((resolve) => setTimeout(resolve, ms)),
+};
 void getSettings().then((s) => queue.setConcurrency(s.concurrency));
 chrome.storage.onChanged.addListener((changes, area) => {
   if (area !== 'local' || !changes.settings) return;
@@ -2659,13 +2890,6 @@ chrome.storage.onChanged.addListener((changes, area) => {
     }
   });
 });
-const deps: TranslatorDeps = {
-  fetch: (input, init) => fetch(input, init),
-  getSettings,
-  cache,
-  queue,
-  sleep: (ms) => new Promise((resolve) => setTimeout(resolve, ms)),
-};
 
 interface ModelsResponse {
   data?: Array<{ id?: string }>;
@@ -2673,16 +2897,24 @@ interface ModelsResponse {
 
 async function listModels(): Promise<{ ok: boolean; models: string[]; message: string }> {
   const settings = await getSettings();
-  if (!settings.apiKey.trim()) return { ok: false, models: [], message: '未设置 API Key' };
+  const profile = activeProfile(settings);
+  if (!profile.apiKey.trim()) return { ok: false, models: [], message: '未设置 API Key' };
   try {
-    const res = await fetch(`${settings.baseUrl.replace(/\/+$/, '')}/models`, {
-      headers: { Authorization: `Bearer ${settings.apiKey}` },
-    });
+    const root = profile.baseUrl.replace(/\/+$/, '');
+    const url =
+      profile.protocol === 'anthropic'
+        ? root.endsWith('/v1')
+          ? `${root}/models`
+          : `${root}/v1/models`
+        : `${root}/models`;
+    const headers: Record<string, string> =
+      profile.protocol === 'anthropic'
+        ? { 'x-api-key': profile.apiKey, 'anthropic-version': '2023-06-01', 'anthropic-dangerous-direct-browser-access': 'true' }
+        : { Authorization: `Bearer ${profile.apiKey}` };
+    const res = await fetch(url, { headers });
     if (!res.ok) return { ok: false, models: [], message: `获取模型列表失败（HTTP ${res.status}）` };
     const json = (await res.json()) as ModelsResponse;
-    const models = (json.data ?? [])
-      .map((m) => m.id ?? '')
-      .filter((id) => /^minimax-m\d/i.test(id));
+    const models = (json.data ?? []).map((m) => m.id ?? '').filter(Boolean);
     return { ok: true, models, message: `共 ${models.length} 个模型` };
   } catch (e) {
     return { ok: false, models: [], message: e instanceof Error ? e.message : '获取模型列表失败' };
@@ -2691,6 +2923,7 @@ async function listModels(): Promise<{ ok: boolean; models: string[]; message: s
 
 type Message =
   | { type: 'get-public-settings' }
+  | { type: 'get-settings' }
   | { type: 'translate'; items: TranslateItem[] }
   | { type: 'test-connection' }
   | { type: 'list-models' }
@@ -2704,6 +2937,8 @@ async function handle(msg: Message): Promise<unknown> {
   switch (msg.type) {
     case 'get-public-settings':
       return getPublicSettings();
+    case 'get-settings':
+      return getSettings();
     case 'translate':
       return translateItems(msg.items, deps);
     case 'test-connection':
@@ -2712,7 +2947,7 @@ async function handle(msg: Message): Promise<unknown> {
       return listModels();
     case 'get-usage': {
       const settings = await getSettings();
-      return getUsage(settings.model);
+      return getUsage(activeProfile(settings).model);
     }
     case 'clear-cache':
       await cache.clear();
@@ -2756,7 +2991,6 @@ if (chrome.commands?.onCommand) {
     });
   });
 }
-
 ```
 
 - [ ] **Step 2: 类型检查与构建**
@@ -3293,14 +3527,13 @@ import { Widget, type WidgetStatus } from './widget.ts';
 type PageStatus = WidgetStatus;
 
 const DEFAULT_PUBLIC: PublicSettings = {
-  model: '',
-  reasoningEffort: 'medium',
   displayMode: 'bilingual',
   alwaysTranslateHosts: [],
   disabledHosts: [],
   widgetPosition: 'bottom-right',
   concurrency: 8,
   hasApiKey: false,
+  activeProfile: null,
 };
 
 const VISIBLE_MARGIN = '400px 0px';
@@ -3766,23 +3999,40 @@ git commit -m "feat: 页面编排（悬浮窗触发、整页翻译、动态内�
       </header>
 
       <section class="card">
-        <h2>接口</h2>
+        <h2>接口配置</h2>
+        <div class="row">
+          <select id="profileSelect"></select>
+          <button id="addProfile" type="button" class="ghost">添加配置</button>
+          <button id="removeProfile" type="button" class="ghost danger">删除当前配置</button>
+        </div>
         <label class="field">
-          <span>API Key</span>
-          <div class="row">
-            <input id="apiKey" type="password" autocomplete="off" spellcheck="false" placeholder="粘贴你自己的 MiniMax API Key" />
-            <button id="toggleKey" type="button" class="ghost">显示</button>
-          </div>
-          <small>只保存在本机浏览器里，只发往下面填写的基址。Chrome 不加密扩展存储，同机其他扩展理论上可读。</small>
+          <span>名称</span>
+          <input id="label" type="text" placeholder="例如：MiniMax 个人" />
+        </label>
+        <label class="field">
+          <span>协议</span>
+          <select id="protocol">
+            <option value="openai">OpenAI 兼容（/v1/chat/completions）</option>
+            <option value="anthropic">Anthropic（/v1/messages）</option>
+          </select>
+          <small>MiniMax、DeepSeek、Kimi、智谱、通义、OpenRouter、Ollama、vLLM 走 OpenAI 兼容；Claude 官方与 MiniMax 的 Anthropic 端点走 Anthropic。选错协议会 401 或 404。</small>
+        </label>
+        <label class="field">
+          <span>厂商预设</span>
+          <select id="preset"></select>
+          <small>选一个预设会自动填好协议与基址，也可以直接手填。</small>
         </label>
         <label class="field">
           <span>基址</span>
-          <input id="baseUrl" type="url" list="baseUrls" spellcheck="false" />
-          <datalist id="baseUrls">
-            <option value="https://api.minimaxi.com/v1"></option>
-            <option value="https://api.minimax.cn/v1"></option>
-            <option value="https://api.minimax.io/v1"></option>
-          </datalist>
+          <input id="baseUrl" type="url" spellcheck="false" />
+        </label>
+        <label class="field">
+          <span>API Key</span>
+          <div class="row">
+            <input id="apiKey" type="password" autocomplete="off" spellcheck="false" placeholder="粘贴这一套配置的 API Key" />
+            <button id="toggleKey" type="button" class="ghost">显示</button>
+          </div>
+          <small>只保存在本机浏览器里，只发往上面填写的基址。Chrome 不加密扩展存储，同机其他扩展理论上可读。</small>
         </label>
         <label class="field">
           <span>模型</span>
@@ -3791,6 +4041,7 @@ git commit -m "feat: 页面编排（悬浮窗触发、整页翻译、动态内�
             <button id="loadModels" type="button" class="ghost">拉取列表</button>
           </div>
           <datalist id="models"></datalist>
+          <small id="modelHint"></small>
         </label>
         <label class="field">
           <span>思考强度</span>
@@ -3850,7 +4101,7 @@ git commit -m "feat: 页面编排（悬浮窗触发、整页翻译、动态内�
         </dl>
         <div class="row">
           <button id="clearCache" type="button" class="ghost">清除翻译缓存</button>
-          <button id="clearKey" type="button" class="ghost danger">清除 API Key</button>
+          <button id="clearKey" type="button" class="ghost danger">清除当前配置的 API Key</button>
         </div>
       </section>
     </main>
@@ -3898,28 +4149,22 @@ button.small { height: 28px; padding: 0 10px; font-size: 12px; }
 - [ ] **Step 3: 写逻辑**
 
 ```ts @file src/options/options.ts
-import { DEFAULT_SETTINGS, LIMITS } from '../shared/constants.ts';
-import type { DisplayMode, ReasoningEffort, Settings, WidgetPosition } from '../shared/types.ts';
+import { DEFAULT_SETTINGS, LIMITS, PROVIDER_PRESETS, defaultProfile } from '../shared/constants.ts';
+import type { ApiProfile, ApiProtocol, DisplayMode, ReasoningEffort, Settings, WidgetPosition } from '../shared/types.ts';
 
 const $ = <T extends HTMLElement>(id: string): T => document.getElementById(id) as T;
 
+let profiles: ApiProfile[] = [defaultProfile()];
+let activeId = 'p1';
+
+function current(): ApiProfile {
+  return profiles.find((p) => p.id === activeId) ?? profiles[0]!;
+}
+
 function effortOptions(model: string): Array<[ReasoningEffort, string]> {
-  if (/m3\.1/i.test(model)) {
-    return [['low', '低'], ['medium', '中'], ['high', '高'], ['xhigh', '很高'], ['max', '最高']];
-  }
+  if (/m3\.1/i.test(model)) return [['low', '低'], ['medium', '中'], ['high', '高'], ['xhigh', '很高'], ['max', '最高']];
   if (/(^|[-_])m3$/i.test(model)) return [['off', '关闭'], ['max', '自适应']];
-  return [['max', '跟随模型默认']];
-}
-
-async function readSettings(): Promise<Settings> {
-  const raw = (await chrome.storage.local.get('settings')).settings as Partial<Settings> | undefined;
-  return { ...DEFAULT_SETTINGS, ...(raw ?? {}) };
-}
-
-async function writeSettings(patch: Partial<Settings>): Promise<Settings> {
-  const next = { ...(await readSettings()), ...patch };
-  await chrome.storage.local.set({ settings: next });
-  return next;
+  return [['medium', '不适用（该模型不支持思考参数）']];
 }
 
 function setStatus(text: string, kind: 'ok' | 'err' | '' = ''): void {
@@ -3928,22 +4173,171 @@ function setStatus(text: string, kind: 'ok' | 'err' | '' = ''): void {
   el.dataset.kind = kind;
 }
 
-function fillEfforts(model: string, current: ReasoningEffort): void {
+async function readSettings(): Promise<Settings> {
+  const res = (await chrome.runtime.sendMessage({ type: 'get-settings' })) as Settings | undefined;
+  return res ?? { ...DEFAULT_SETTINGS };
+}
+
+function renderProfileSelect(): void {
+  const select = $<HTMLSelectElement>('profileSelect');
+  select.textContent = '';
+  for (const p of profiles) {
+    const opt = document.createElement('option');
+    opt.value = p.id;
+    opt.textContent = `${p.label}（${p.protocol === 'anthropic' ? 'Anthropic' : 'OpenAI 兼容'}）`;
+    select.appendChild(opt);
+  }
+  select.value = activeId;
+}
+
+function renderPresets(): void {
+  const select = $<HTMLSelectElement>('preset');
+  select.textContent = '';
+  const none = document.createElement('option');
+  none.value = '';
+  none.textContent = '（选择预设以自动填写）';
+  select.appendChild(none);
+  PROVIDER_PRESETS.forEach((preset, i) => {
+    const opt = document.createElement('option');
+    opt.value = String(i);
+    opt.textContent = preset.label;
+    select.appendChild(opt);
+  });
+}
+
+function fillModels(models: string[]): void {
+  const datalist = $<HTMLDataListElement>('models');
+  datalist.textContent = '';
+  for (const id of models) {
+    const opt = document.createElement('option');
+    opt.value = id;
+    datalist.appendChild(opt);
+  }
+}
+
+function fillEfforts(model: string, value: ReasoningEffort): void {
   const select = $<HTMLSelectElement>('reasoningEffort');
   const options = effortOptions(model);
   select.textContent = '';
-  for (const [value, label] of options) {
+  for (const [v, label] of options) {
     const opt = document.createElement('option');
-    opt.value = value;
+    opt.value = v;
     opt.textContent = label;
     select.appendChild(opt);
   }
-  select.value = options.some(([v]) => v === current) ? current : 'max';
+  select.value = options.some(([v]) => v === value) ? value : options[0]![0];
   $('effortHint').textContent = /m3\.1/i.test(model)
     ? '该模型强制思考，只能调档位；档位越高越慢、思考 token 越多。'
     : /(^|[-_])m3$/i.test(model)
       ? '该模型只支持关闭或自适应。'
-      : '该模型的思考行为由接口默认决定。';
+      : '该模型不支持思考参数，此项对它无效。';
+}
+
+function presetFor(baseUrl: string) {
+  return PROVIDER_PRESETS.find((p) => p.baseUrl === baseUrl);
+}
+
+function readFormIntoProfile(): ApiProfile {
+  const p = current();
+  const model = $<HTMLInputElement>('model').value.trim() || defaultProfile().model;
+  const efforts = effortOptions(model);
+  const selected = $<HTMLSelectElement>('reasoningEffort').value as ReasoningEffort;
+  return {
+    ...p,
+    label: $<HTMLInputElement>('label').value.trim() || p.label,
+    protocol: $<HTMLSelectElement>('protocol').value as ApiProtocol,
+    baseUrl: $<HTMLInputElement>('baseUrl').value.trim().replace(/\/+$/, ''),
+    apiKey: $<HTMLInputElement>('apiKey').value.trim(),
+    model,
+    reasoningEffort: efforts.some(([v]) => v === selected) ? selected : efforts[0]![0],
+  };
+}
+
+function stashForm(): void {
+  const updated = readFormIntoProfile();
+  profiles = profiles.map((p) => (p.id === updated.id ? updated : p));
+}
+
+function loadProfileToForm(): void {
+  const p = current();
+  $<HTMLInputElement>('label').value = p.label;
+  $<HTMLSelectElement>('protocol').value = p.protocol;
+  $<HTMLInputElement>('baseUrl').value = p.baseUrl;
+  $<HTMLInputElement>('apiKey').value = p.apiKey;
+  $<HTMLInputElement>('model').value = p.model;
+  fillEfforts(p.model, p.reasoningEffort);
+  fillModels(presetFor(p.baseUrl)?.models ?? []);
+  $<HTMLInputElement>('apiKey').type = 'password';
+  $('toggleKey').textContent = '显示';
+  $('modelHint').textContent = '';
+}
+
+async function ensureHostPermission(baseUrl: string): Promise<boolean> {
+  const origin = `${new URL(baseUrl).origin}/*`;
+  const permissions = (chrome as unknown as {
+    permissions?: {
+      contains(p: { origins: string[] }): Promise<boolean>;
+      request(p: { origins: string[] }): Promise<boolean>;
+    };
+  }).permissions;
+  // Safari 不提供运行时主机权限：清单里声明的 host_permissions 直接生效
+  if (!permissions) return true;
+  try {
+    if (await permissions.contains({ origins: [origin] })) return true;
+    return await permissions.request({ origins: [origin] });
+  } catch {
+    return true;
+  }
+}
+
+async function save(): Promise<boolean> {
+  const updated = readFormIntoProfile();
+  if (updated.baseUrl) {
+    try {
+      new URL(updated.baseUrl);
+    } catch {
+      setStatus('基址不是合法的网址', 'err');
+      return false;
+    }
+    const granted = await ensureHostPermission(updated.baseUrl);
+    if (!granted) {
+      setStatus('未授权访问该基址，翻译会失败', 'err');
+      return false;
+    }
+  }
+  profiles = profiles.map((p) => (p.id === updated.id ? updated : p));
+  const settings = await readSettings();
+  await chrome.storage.local.set({
+    settings: {
+      ...settings,
+      profiles,
+      activeProfileId: activeId,
+      displayMode: $<HTMLSelectElement>('displayMode').value as DisplayMode,
+      widgetPosition: $<HTMLSelectElement>('widgetPosition').value as WidgetPosition,
+      concurrency: Math.min(
+        LIMITS.concurrencyMax,
+        Math.max(1, Math.floor(Number($<HTMLInputElement>('concurrency').value)) || DEFAULT_SETTINGS.concurrency),
+      ),
+    },
+  });
+  return true;
+}
+
+async function loadModels(silent = false): Promise<void> {
+  if (!silent) setStatus('拉取中…');
+  const r = (await chrome.runtime.sendMessage({ type: 'list-models' })) as
+    | { ok: boolean; models: string[]; message: string }
+    | undefined;
+  if (!r?.ok) {
+    const message = r?.message ?? '后台无响应';
+    $('modelHint').textContent = message;
+    if (!silent) setStatus(message, 'err');
+    return;
+  }
+  const preset = presetFor(current().baseUrl)?.models ?? [];
+  fillModels([...new Set([...preset, ...r.models])]);
+  $('modelHint').textContent = `${r.message}，点模型输入框即可从下拉里选`;
+  if (!silent) setStatus(r.message, 'ok');
 }
 
 function renderList(id: string, hosts: string[], onRemove: (host: string) => void): void {
@@ -3973,11 +4367,17 @@ function renderList(id: string, hosts: string[], onRemove: (host: string) => voi
 async function refreshLists(): Promise<void> {
   const s = await readSettings();
   renderList('alwaysList', s.alwaysTranslateHosts, async (host) => {
-    await writeSettings({ alwaysTranslateHosts: s.alwaysTranslateHosts.filter((h) => h !== host) });
+    const settings = await readSettings();
+    await chrome.storage.local.set({
+      settings: { ...settings, alwaysTranslateHosts: settings.alwaysTranslateHosts.filter((h) => h !== host) },
+    });
     await refreshLists();
   });
   renderList('disabledList', s.disabledHosts, async (host) => {
-    await writeSettings({ disabledHosts: s.disabledHosts.filter((h) => h !== host) });
+    const settings = await readSettings();
+    await chrome.storage.local.set({
+      settings: { ...settings, disabledHosts: settings.disabledHosts.filter((h) => h !== host) },
+    });
     await refreshLists();
   });
 }
@@ -3993,64 +4393,57 @@ async function refreshUsage(): Promise<void> {
   $('uCost').textContent = `¥${usage.estimatedCost.toFixed(2)}`;
 }
 
-async function ensureHostPermission(baseUrl: string): Promise<boolean> {
-  const origin = `${new URL(baseUrl).origin}/*`;
-  const permissions = (chrome as unknown as {
-    permissions?: {
-      contains(p: { origins: string[] }): Promise<boolean>;
-      request(p: { origins: string[] }): Promise<boolean>;
-    };
-  }).permissions;
-  // Safari 不提供运行时主机权限：清单里声明的 host_permissions 直接生效
-  if (!permissions) return true;
-  try {
-    if (await permissions.contains({ origins: [origin] })) return true;
-    return await permissions.request({ origins: [origin] });
-  } catch {
-    return true;
-  }
-}
-
-async function save(): Promise<boolean> {
-  const baseUrl = $<HTMLInputElement>('baseUrl').value.trim().replace(/\/+$/, '');
-  try {
-    new URL(baseUrl);
-  } catch {
-    setStatus('基址不是合法的网址', 'err');
-    return false;
-  }
-  const granted = await ensureHostPermission(baseUrl);
-  if (!granted) {
-    setStatus('未授权访问该基址，翻译会失败', 'err');
-    return false;
-  }
-  await writeSettings({
-    apiKey: $<HTMLInputElement>('apiKey').value.trim(),
-    baseUrl,
-    model: $<HTMLInputElement>('model').value.trim() || DEFAULT_SETTINGS.model,
-    reasoningEffort: $<HTMLSelectElement>('reasoningEffort').value as ReasoningEffort,
-    displayMode: $<HTMLSelectElement>('displayMode').value as DisplayMode,
-    widgetPosition: $<HTMLSelectElement>('widgetPosition').value as WidgetPosition,
-    concurrency: Math.min(
-      LIMITS.concurrencyMax,
-      Math.max(1, Math.floor(Number($<HTMLInputElement>('concurrency').value)) || DEFAULT_SETTINGS.concurrency),
-    ),
-  });
-  return true;
-}
-
 async function init(): Promise<void> {
   const s = await readSettings();
-  $<HTMLInputElement>('apiKey').value = s.apiKey;
-  $<HTMLInputElement>('baseUrl').value = s.baseUrl;
-  $<HTMLInputElement>('model').value = s.model;
-  fillEfforts(s.model, s.reasoningEffort);
+  profiles = s.profiles.length ? s.profiles : [defaultProfile()];
+  activeId = profiles.some((p) => p.id === s.activeProfileId) ? s.activeProfileId : profiles[0]!.id;
+  renderProfileSelect();
+  renderPresets();
+  loadProfileToForm();
   $<HTMLSelectElement>('displayMode').value = s.displayMode;
   $<HTMLSelectElement>('widgetPosition').value = s.widgetPosition;
   $<HTMLInputElement>('concurrency').value = String(s.concurrency);
   await refreshLists();
   await refreshUsage();
 
+  $('profileSelect').addEventListener('change', () => {
+    stashForm();
+    activeId = $<HTMLSelectElement>('profileSelect').value;
+    renderProfileSelect();
+    loadProfileToForm();
+    if (current().apiKey.trim()) void loadModels(true);
+  });
+  $('addProfile').addEventListener('click', () => {
+    stashForm();
+    const id = `p${Date.now().toString(36)}`;
+    profiles = [...profiles, { ...defaultProfile(), id, label: `配置 ${profiles.length + 1}` }];
+    activeId = id;
+    renderProfileSelect();
+    loadProfileToForm();
+  });
+  $('removeProfile').addEventListener('click', () => {
+    if (profiles.length <= 1) {
+      setStatus('至少保留一套配置', 'err');
+      return;
+    }
+    profiles = profiles.filter((p) => p.id !== activeId);
+    activeId = profiles[0]!.id;
+    renderProfileSelect();
+    loadProfileToForm();
+  });
+  $('preset').addEventListener('change', () => {
+    const idx = $<HTMLSelectElement>('preset').value;
+    if (idx === '') return;
+    const preset = PROVIDER_PRESETS[Number(idx)];
+    if (!preset) return;
+    $<HTMLSelectElement>('protocol').value = preset.protocol;
+    if (preset.baseUrl) $<HTMLInputElement>('baseUrl').value = preset.baseUrl;
+    if (preset.models.length) {
+      $<HTMLInputElement>('model').value = preset.models[0]!;
+      fillEfforts(preset.models[0]!, 'medium');
+    }
+    fillModels(preset.models);
+  });
   $('toggleKey').addEventListener('click', () => {
     const input = $<HTMLInputElement>('apiKey');
     input.type = input.type === 'password' ? 'text' : 'password';
@@ -4080,33 +4473,18 @@ async function init(): Promise<void> {
     }
     setStatus(r.ok ? `${r.message}，${(r.latencyMs / 1000).toFixed(1)} 秒` : r.message, r.ok ? 'ok' : 'err');
   });
-  $('loadModels').addEventListener('click', async () => {
-    setStatus('拉取中…');
-    const r = (await chrome.runtime.sendMessage({ type: 'list-models' })) as
-      | { ok: boolean; models: string[]; message: string }
-      | undefined;
-    if (!r?.ok) {
-      setStatus(r?.message ?? '后台无响应', 'err');
-      return;
-    }
-    const datalist = $<HTMLDataListElement>('models');
-    datalist.textContent = '';
-    for (const id of r.models) {
-      const opt = document.createElement('option');
-      opt.value = id;
-      datalist.appendChild(opt);
-    }
-    setStatus(r.message, 'ok');
-  });
+  $('loadModels').addEventListener('click', () => void loadModels());
   $('clearCache').addEventListener('click', async () => {
     await chrome.runtime.sendMessage({ type: 'clear-cache' });
     setStatus('缓存已清除', 'ok');
   });
   $('clearKey').addEventListener('click', async () => {
-    await writeSettings({ apiKey: '' });
     $<HTMLInputElement>('apiKey').value = '';
-    setStatus('已清除 API Key', 'ok');
+    if (await save()) setStatus('已清除当前配置的 API Key', 'ok');
   });
+
+  // 有 Key 就自动拉一次模型列表，模型输入框的下拉不再是空的
+  if (current().apiKey.trim()) void loadModels(true);
 }
 
 void init();
@@ -4302,15 +4680,15 @@ export const test = base.extend<{ context: BrowserContext; sw: Worker; extId: st
     await sw.evaluate(async (baseUrl: string) => {
       await chrome.storage.local.set({
         settings: {
-          apiKey: 'test-key',
-          baseUrl,
-          model: 'MiniMax-M3.1-Flash',
-          reasoningEffort: 'max',
+          profiles: [
+            { id: 'p1', label: 'test', protocol: 'openai', baseUrl, apiKey: 'test-key', model: 'MiniMax-M3.1-Flash', reasoningEffort: 'max' },
+          ],
+          activeProfileId: 'p1',
           displayMode: 'bilingual',
           alwaysTranslateHosts: [],
           disabledHosts: [],
           widgetPosition: 'bottom-right',
-          hasApiKey: true,
+          concurrency: 8,
         },
       });
     }, mock.baseUrl);
@@ -4602,7 +4980,7 @@ console.log(out);
 - 页面右下角有一个圆形「译」按钮：点一下翻译整页，再点一下恢复原文。
 - 悬停展开：切换「双语 / 仅译文」、勾选「总是翻译此网站」、打开设置。
 - 快捷键 `Alt+Shift+T`：翻译 / 恢复当前页。
-- 设置页可选模型与思考强度（默认 M3.1-Flash + 中等思考），并查看本月用量与估算费用。
+- 设置页可配置多套接口（名称 / 协议 / 基址 / Key / 模型 / 思考强度），默认一套 MiniMax（OpenAI 兼容、M3.1-Flash、中等思考）；模型下拉在填好 Key 后自动拉取。
 
 ## 注意
 

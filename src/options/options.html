@@ -14,23 +14,40 @@
       </header>
 
       <section class="card">
-        <h2>接口</h2>
+        <h2>接口配置</h2>
+        <div class="row">
+          <select id="profileSelect"></select>
+          <button id="addProfile" type="button" class="ghost">添加配置</button>
+          <button id="removeProfile" type="button" class="ghost danger">删除当前配置</button>
+        </div>
         <label class="field">
-          <span>API Key</span>
-          <div class="row">
-            <input id="apiKey" type="password" autocomplete="off" spellcheck="false" placeholder="粘贴你自己的 MiniMax API Key" />
-            <button id="toggleKey" type="button" class="ghost">显示</button>
-          </div>
-          <small>只保存在本机浏览器里，只发往下面填写的基址。Chrome 不加密扩展存储，同机其他扩展理论上可读。</small>
+          <span>名称</span>
+          <input id="label" type="text" placeholder="例如：MiniMax 个人" />
+        </label>
+        <label class="field">
+          <span>协议</span>
+          <select id="protocol">
+            <option value="openai">OpenAI 兼容（/v1/chat/completions）</option>
+            <option value="anthropic">Anthropic（/v1/messages）</option>
+          </select>
+          <small>MiniMax、DeepSeek、Kimi、智谱、通义、OpenRouter、Ollama、vLLM 走 OpenAI 兼容；Claude 官方与 MiniMax 的 Anthropic 端点走 Anthropic。选错协议会 401 或 404。</small>
+        </label>
+        <label class="field">
+          <span>厂商预设</span>
+          <select id="preset"></select>
+          <small>选一个预设会自动填好协议与基址，也可以直接手填。</small>
         </label>
         <label class="field">
           <span>基址</span>
-          <input id="baseUrl" type="url" list="baseUrls" spellcheck="false" />
-          <datalist id="baseUrls">
-            <option value="https://api.minimaxi.com/v1"></option>
-            <option value="https://api.minimax.cn/v1"></option>
-            <option value="https://api.minimax.io/v1"></option>
-          </datalist>
+          <input id="baseUrl" type="url" spellcheck="false" />
+        </label>
+        <label class="field">
+          <span>API Key</span>
+          <div class="row">
+            <input id="apiKey" type="password" autocomplete="off" spellcheck="false" placeholder="粘贴这一套配置的 API Key" />
+            <button id="toggleKey" type="button" class="ghost">显示</button>
+          </div>
+          <small>只保存在本机浏览器里，只发往上面填写的基址。Chrome 不加密扩展存储，同机其他扩展理论上可读。</small>
         </label>
         <label class="field">
           <span>模型</span>
@@ -39,6 +56,7 @@
             <button id="loadModels" type="button" class="ghost">拉取列表</button>
           </div>
           <datalist id="models"></datalist>
+          <small id="modelHint"></small>
         </label>
         <label class="field">
           <span>思考强度</span>
@@ -98,7 +116,7 @@
         </dl>
         <div class="row">
           <button id="clearCache" type="button" class="ghost">清除翻译缓存</button>
-          <button id="clearKey" type="button" class="ghost danger">清除 API Key</button>
+          <button id="clearKey" type="button" class="ghost danger">清除当前配置的 API Key</button>
         </div>
       </section>
     </main>

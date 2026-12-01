@@ -2,12 +2,19 @@ import { LIMITS } from '../shared/constants.ts';
 import type { DisplayMode, Settings, TranslateItem } from '../shared/types.ts';
 import { TranslationCache } from './cache.ts';
 import { TaskQueue } from './queue.ts';
-import { getPublicSettings, getSettings, saveSettings } from './settings.ts';
+import { activeProfile, getPublicSettings, getSettings, saveSettings } from './settings.ts';
 import { testConnection, translateItems, type TranslatorDeps } from './translator.ts';
 import { getUsage } from './usage.ts';
 
 const cache = new TranslationCache(chrome.storage.local);
 const queue = new TaskQueue(LIMITS.concurrency);
+const deps: TranslatorDeps = {
+  fetch: (input, init) => fetch(input, init),
+  getSettings,
+  cache,
+  queue,
+  sleep: (ms) => new Promise((resolve) => setTimeout(resolve, ms)),
+};
 void getSettings().then((s) => queue.setConcurrency(s.concurrency));
 chrome.storage.onChanged.addListener((changes, area) => {
   if (area !== 'local' || !changes.settings) return;
@@ -20,13 +27,6 @@ chrome.storage.onChanged.addListener((changes, area) => {
     }
   });
 });
-const deps: TranslatorDeps = {
-  fetch: (input, init) => fetch(input, init),
-  getSettings,
-  cache,
-  queue,
-  sleep: (ms) => new Promise((resolve) => setTimeout(resolve, ms)),
-};
 
 interface ModelsResponse {
   data?: Array<{ id?: string }>;
@@ -34,16 +34,24 @@ interface ModelsResponse {
 
 async function listModels(): Promise<{ ok: boolean; models: string[]; message: string }> {
   const settings = await getSettings();
-  if (!settings.apiKey.trim()) return { ok: false, models: [], message: '未设置 API Key' };
+  const profile = activeProfile(settings);
+  if (!profile.apiKey.trim()) return { ok: false, models: [], message: '未设置 API Key' };
   try {
-    const res = await fetch(`${settings.baseUrl.replace(/\/+$/, '')}/models`, {
-      headers: { Authorization: `Bearer ${settings.apiKey}` },
-    });
+    const root = profile.baseUrl.replace(/\/+$/, '');
+    const url =
+      profile.protocol === 'anthropic'
+        ? root.endsWith('/v1')
+          ? `${root}/models`
+          : `${root}/v1/models`
+        : `${root}/models`;
+    const headers: Record<string, string> =
+      profile.protocol === 'anthropic'
+        ? { 'x-api-key': profile.apiKey, 'anthropic-version': '2023-06-01', 'anthropic-dangerous-direct-browser-access': 'true' }
+        : { Authorization: `Bearer ${profile.apiKey}` };
+    const res = await fetch(url, { headers });
     if (!res.ok) return { ok: false, models: [], message: `获取模型列表失败（HTTP ${res.status}）` };
     const json = (await res.json()) as ModelsResponse;
-    const models = (json.data ?? [])
-      .map((m) => m.id ?? '')
-      .filter((id) => /^minimax-m\d/i.test(id));
+    const models = (json.data ?? []).map((m) => m.id ?? '').filter(Boolean);
     return { ok: true, models, message: `共 ${models.length} 个模型` };
   } catch (e) {
     return { ok: false, models: [], message: e instanceof Error ? e.message : '获取模型列表失败' };
@@ -52,6 +60,7 @@ async function listModels(): Promise<{ ok: boolean; models: string[]; message: s
 
 type Message =
   | { type: 'get-public-settings' }
+  | { type: 'get-settings' }
   | { type: 'translate'; items: TranslateItem[] }
   | { type: 'test-connection' }
   | { type: 'list-models' }
@@ -65,6 +74,8 @@ async function handle(msg: Message): Promise<unknown> {
   switch (msg.type) {
     case 'get-public-settings':
       return getPublicSettings();
+    case 'get-settings':
+      return getSettings();
     case 'translate':
       return translateItems(msg.items, deps);
     case 'test-connection':
@@ -73,7 +84,7 @@ async function handle(msg: Message): Promise<unknown> {
       return listModels();
     case 'get-usage': {
       const settings = await getSettings();
-      return getUsage(settings.model);
+      return getUsage(activeProfile(settings).model);
     }
     case 'clear-cache':
       await cache.clear();
@@ -117,4 +128,3 @@ if (chrome.commands?.onCommand) {
     });
   });
 }
-

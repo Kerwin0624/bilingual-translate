@@ -8,14 +8,13 @@ import { Widget, type WidgetStatus } from './widget.ts';
 type PageStatus = WidgetStatus;
 
 const DEFAULT_PUBLIC: PublicSettings = {
-  model: '',
-  reasoningEffort: 'medium',
   displayMode: 'bilingual',
   alwaysTranslateHosts: [],
   disabledHosts: [],
   widgetPosition: 'bottom-right',
   concurrency: 8,
   hasApiKey: false,
+  activeProfile: null,
 };
 
 const VISIBLE_MARGIN = '400px 0px';

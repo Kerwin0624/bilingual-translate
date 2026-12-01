@@ -10,8 +10,8 @@ import {
 } from '../src/background/translator.ts';
 import { TranslationCache } from '../src/background/cache.ts';
 import { TaskQueue } from '../src/background/queue.ts';
-import { DEFAULT_SETTINGS } from '../src/shared/constants.ts';
-import type { Settings, TranslateItem } from '../src/shared/types.ts';
+import { DEFAULT_SETTINGS, defaultProfile } from '../src/shared/constants.ts';
+import type { ApiProfile, Settings, TranslateItem } from '../src/shared/types.ts';
 import { installFakeChrome } from './fake-chrome.ts';
 
 type FetchMock = (url: string, init: RequestInit) => Promise<Response>;
@@ -34,15 +34,11 @@ function baseResp(code: number, msg = 'err'): Response {
   });
 }
 
-function makeDeps(settings: Partial<Settings>, fetchMock: FetchMock) {
-  return {
-    fetch: ((url: string, init: RequestInit) => fetchMock(url, init)) as unknown as typeof fetch,
-    getSettings: async (): Promise<Settings> => ({ ...DEFAULT_SETTINGS, apiKey: 'k', ...settings }),
-    cache: new TranslationCache(installFakeChrome()),
-    queue: makeQueue(),
-    sleep: async () => {},
-    recordUsage: async () => {},
-  };
+function anthropicResponse(texts: string[]): Response {
+  return new Response(
+    JSON.stringify({ content: [{ type: 'text', text: JSON.stringify(texts) }], usage: { input_tokens: 5, output_tokens: 6 } }),
+    { status: 200, headers: { 'Content-Type': 'application/json' } },
+  );
 }
 
 function makeQueue(): TaskQueue & { rateLimitCalls: number } {
@@ -56,9 +52,22 @@ function makeQueue(): TaskQueue & { rateLimitCalls: number } {
   return queue;
 }
 
+function makeDeps(profile: Partial<ApiProfile>, fetchMock: FetchMock) {
+  const p: ApiProfile = { ...defaultProfile(), apiKey: 'k', ...profile };
+  const settings: Settings = { ...DEFAULT_SETTINGS, profiles: [p], activeProfileId: p.id };
+  return {
+    fetch: ((url: string, init: RequestInit) => fetchMock(url, init)) as unknown as typeof fetch,
+    getSettings: async (): Promise<Settings> => settings,
+    cache: new TranslationCache(installFakeChrome()),
+    queue: makeQueue(),
+    sleep: async () => {},
+    recordUsage: async () => {},
+  };
+}
+
 function textsOf(init: RequestInit): string[] {
   const body = JSON.parse(String(init.body)) as { messages: Array<{ content: string }> };
-  return JSON.parse(body.messages[1]!.content) as string[];
+  return JSON.parse(body.messages[body.messages.length - 1]!.content) as string[];
 }
 
 test('正常返回：按 id 对齐，二次调用命中缓存不再请求', async () => {
@@ -83,17 +92,18 @@ test('正常返回：按 id 对齐，二次调用命中缓存不再请求', asyn
   assert.equal(calls.length, 1);
 });
 
-test('思考参数按模型映射', () => {
+test('思考参数只对 MiniMax M3 / M3.1 生效', () => {
   resetTranslatorState();
   assert.deepEqual(thinkingParams('MiniMax-M3.1-Flash', 'max'), { reasoning_effort: 'max' });
   assert.deepEqual(thinkingParams('MiniMax-M3.1-Flash', 'low'), { reasoning_effort: 'low' });
   assert.deepEqual(thinkingParams('MiniMax-M3', 'off'), { thinking: { type: 'disabled' } });
   assert.deepEqual(thinkingParams('MiniMax-M3', 'max'), { thinking: { type: 'adaptive' } });
+  assert.deepEqual(thinkingParams('deepseek-chat', 'max'), {});
   assert.deepEqual(thinkingParams('Other-Model', 'max'), {});
 });
 
 test('请求体：模型、系统提示词、用户 JSON、思考参数', () => {
-  const body = buildRequestBody(['x'], { ...DEFAULT_SETTINGS, apiKey: 'k' }, { reasoning_effort: 'max' });
+  const body = buildRequestBody(['x'], { ...defaultProfile(), apiKey: 'k' }, { reasoning_effort: 'max' });
   assert.equal(body.model, 'MiniMax-M3.1-Flash');
   assert.equal(body.reasoning_effort, 'max');
   assert.equal(body.stream, false);
@@ -109,6 +119,32 @@ test('解析：代码块包裹、前后有废话、对象形式', () => {
   assert.equal(parseTranslations('not json'), null);
   assert.equal(parseTranslations('["a", 1]'), null);
   assert.equal(parseTranslations(42), null);
+});
+
+test('Anthropic 协议：走 /v1/messages，用 x-api-key，按文本块解析', async () => {
+  resetTranslatorState();
+  const calls: Array<{ url: string; headers: Record<string, string>; body: Record<string, unknown> }> = [];
+  const deps = makeDeps({ protocol: 'anthropic', baseUrl: 'https://api.anthropic.com', model: 'claude-sonnet-4-5' }, async (url, init) => {
+    calls.push({ url, headers: init.headers as Record<string, string>, body: JSON.parse(String(init.body)) as Record<string, unknown> });
+    return anthropicResponse(textsOf(init).map((t) => `译:${t}`));
+  });
+  const res = await translateItems([{ id: 'a', text: 'one' }], deps);
+  assert.equal(res.ok, true);
+  if (res.ok) assert.deepEqual(res.results, [{ id: 'a', text: '译:one' }]);
+  assert.equal(calls[0]!.url, 'https://api.anthropic.com/v1/messages');
+  assert.equal(calls[0]!.headers['x-api-key'], 'k');
+  assert.equal(calls[0]!.headers['anthropic-version'], '2023-06-01');
+  assert.equal(calls[0]!.headers['anthropic-dangerous-direct-browser-access'], 'true');
+  assert.equal(calls[0]!.body.model, 'claude-sonnet-4-5');
+  assert.equal('thinking' in calls[0]!.body, false);
+});
+
+test('Anthropic 协议：401 映射为 auth', async () => {
+  resetTranslatorState();
+  const deps = makeDeps({ protocol: 'anthropic', baseUrl: 'https://api.anthropic.com' }, async () => new Response('{}', { status: 401 }));
+  const res = await translateItems([{ id: 'a', text: '1' }], deps);
+  assert.equal(res.ok, false);
+  if (!res.ok) assert.equal(res.error.code, 'auth');
 });
 
 test('长度不一致：重试一次后拆半', async () => {
@@ -130,14 +166,7 @@ test('一条敏感内容只失败它自己，同批其它条目照常翻译', as
     if (texts.includes('BAD')) return baseResp(1026, 'sensitive');
     return okResponse(texts.map((t) => `译:${t}`));
   });
-  const res = await translateItems(
-    [
-      { id: 'a', text: 'BAD' },
-      { id: 'b', text: 'good1' },
-      { id: 'c', text: 'good2' },
-    ],
-    deps,
-  );
+  const res = await translateItems([{ id: 'a', text: 'BAD' }, { id: 'b', text: 'good1' }, { id: 'c', text: 'good2' }], deps);
   assert.equal(res.ok, true);
   if (res.ok) {
     assert.deepEqual(res.results.map((r) => r.id).sort(), ['b', 'c']);
@@ -165,7 +194,7 @@ test('401 → 致命错误 auth', async () => {
   if (!res.ok) assert.equal(res.error.code, 'auth');
 });
 
-test('429：退避重试 3 次后该批失败', async () => {
+test('429：退避重试 3 次后该批失败，并触发限流减半', async () => {
   resetTranslatorState();
   let n = 0;
   const deps = makeDeps({}, async () => {
@@ -206,10 +235,9 @@ test('2013 + 思考参数：去掉参数重试一次并记住', async () => {
 
 test('未设置 Key：不发请求', async () => {
   resetTranslatorState();
-  const deps = makeDeps({}, async () => {
+  const deps = makeDeps({ apiKey: '' }, async () => {
     throw new Error('should not fetch');
   });
-  deps.getSettings = async () => ({ ...DEFAULT_SETTINGS });
   const res = await translateItems([{ id: 'a', text: '1' }], deps);
   assert.equal(res.ok, false);
   if (!res.ok) assert.equal(res.error.code, 'no-key');

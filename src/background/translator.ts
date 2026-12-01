@@ -1,6 +1,7 @@
 import { LIMITS, SYSTEM_PROMPT, TARGET_LANG } from '../shared/constants.ts';
 import { sha256Hex } from '../shared/hash.ts';
 import type {
+  ApiProfile,
   FailedItem,
   ReasoningEffort,
   Settings,
@@ -12,6 +13,7 @@ import type {
 import { planBatches } from '../content/batcher.ts';
 import { TranslationCache } from './cache.ts';
 import { TaskQueue } from './queue.ts';
+import { activeProfile } from './settings.ts';
 import { recordUsage as defaultRecordUsage } from './usage.ts';
 
 export class FatalError extends Error {
@@ -57,6 +59,7 @@ export function resetTranslatorState(): void {
   unsupportedThinking.clear();
 }
 
+// 思考参数只对 MiniMax M3 / M3.1 生效；其它厂商的模型一律不传
 export function thinkingParams(model: string, effort: ReasoningEffort): Record<string, unknown> {
   if (unsupportedThinking.has(model)) return {};
   if (/m3\.1/i.test(model)) return { reasoning_effort: effort === 'off' ? 'low' : effort };
@@ -64,9 +67,9 @@ export function thinkingParams(model: string, effort: ReasoningEffort): Record<s
   return {};
 }
 
-export function buildRequestBody(texts: string[], settings: Settings, thinking: Record<string, unknown>): Record<string, unknown> {
+export function buildRequestBody(texts: string[], profile: ApiProfile, thinking: Record<string, unknown>): Record<string, unknown> {
   return {
-    model: settings.model,
+    model: profile.model,
     messages: [
       { role: 'system', content: SYSTEM_PROMPT },
       { role: 'user', content: JSON.stringify(texts) },
@@ -152,15 +155,15 @@ interface ChatResponse {
   usage?: { prompt_tokens?: number; completion_tokens?: number };
 }
 
-async function callModel(texts: string[], settings: Settings, deps: TranslatorDeps, allowThinking = true, record = true): Promise<string[]> {
-  const thinking = allowThinking ? thinkingParams(settings.model, settings.reasoningEffort) : {};
+async function callOpenAI(texts: string[], profile: ApiProfile, deps: TranslatorDeps, allowThinking: boolean, record: boolean): Promise<string[]> {
+  const thinking = allowThinking ? thinkingParams(profile.model, profile.reasoningEffort) : {};
   const hadThinking = Object.keys(thinking).length > 0;
   const res = await postJson(
-    `${settings.baseUrl.replace(/\/+$/, '')}/chat/completions`,
+    `${profile.baseUrl.replace(/\/+$/, '')}/chat/completions`,
     {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${settings.apiKey}` },
-      body: JSON.stringify(buildRequestBody(texts, settings, thinking)),
+      headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${profile.apiKey}` },
+      body: JSON.stringify(buildRequestBody(texts, profile, thinking)),
     },
     deps,
   );
@@ -172,8 +175,8 @@ async function callModel(texts: string[], settings: Settings, deps: TranslatorDe
   const code = json.base_resp?.status_code ?? 0;
   if (code !== 0) {
     if (code === 2013 && hadThinking) {
-      unsupportedThinking.add(settings.model);
-      return callModel(texts, settings, deps, false, record);
+      unsupportedThinking.add(profile.model);
+      return callOpenAI(texts, profile, deps, false, record);
     }
     throw mapBaseResp(code, json.base_resp?.status_msg, hadThinking);
   }
@@ -184,6 +187,83 @@ async function callModel(texts: string[], settings: Settings, deps: TranslatorDe
     await record_(json.usage?.prompt_tokens ?? 0, json.usage?.completion_tokens ?? 0);
   }
   return parsed;
+}
+
+interface AnthropicResponse {
+  content?: Array<{ type?: string; text?: string }>;
+  usage?: { input_tokens?: number; output_tokens?: number };
+  error?: { type?: string; message?: string };
+}
+
+function mapAnthropicError(type: string | undefined, message: string | undefined): Error {
+  switch (type) {
+    case 'authentication_error':
+    case 'permission_error':
+      return new FatalError('auth', 'API Key 无效或无权限');
+    case 'rate_limit_error':
+      return new RetryableError('rate-limit', '请求过于频繁，请稍后重试');
+    case 'overloaded_error':
+      return new RetryableError('network', '服务繁忙，请稍后重试');
+    case 'invalid_request_error':
+      return new SplitError('format', message ?? '请求参数错误');
+    default:
+      return new RetryableError('network', message ?? '服务暂时不可用，请稍后重试');
+  }
+}
+
+function anthropicUrl(baseUrl: string, path: string): string {
+  const root = baseUrl.replace(/\/+$/, '');
+  return root.endsWith('/v1') ? `${root}${path}` : `${root}/v1${path}`;
+}
+
+async function callAnthropic(texts: string[], profile: ApiProfile, deps: TranslatorDeps, record: boolean): Promise<string[]> {
+  const res = await postJson(
+    anthropicUrl(profile.baseUrl, '/messages'),
+    {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        'x-api-key': profile.apiKey,
+        'anthropic-version': '2023-06-01',
+        // 浏览器 / 扩展环境直连 Anthropic 协议端点必须带这个头
+        'anthropic-dangerous-direct-browser-access': 'true',
+      },
+      body: JSON.stringify({
+        model: profile.model,
+        max_tokens: 32768,
+        system: SYSTEM_PROMPT,
+        messages: [{ role: 'user', content: JSON.stringify(texts) }],
+      }),
+    },
+    deps,
+  );
+  if (res.status === 401 || res.status === 403) throw new FatalError('auth', 'API Key 无效或无权限');
+  if (res.status === 429) throw new RetryableError('rate-limit', '请求过于频繁，请稍后重试');
+  if (res.status === 400) throw new SplitError('format', '请求参数错误');
+  if (res.status === 529) throw new RetryableError('network', '服务繁忙，请稍后重试');
+  if (!res.ok) throw new RetryableError('network', `服务暂时不可用（HTTP ${res.status}）`);
+
+  const json = (await res.json()) as AnthropicResponse;
+  if (json.error) throw mapAnthropicError(json.error.type, json.error.message);
+  const text = (json.content ?? [])
+    .filter((block) => block.type === 'text')
+    .map((block) => block.text ?? '')
+    .join('');
+  const parsed = parseTranslations(text);
+  if (!parsed || parsed.length !== texts.length) throw new SplitError('format', '模型返回格式不正确');
+  if (record) {
+    const record_ = deps.recordUsage ?? defaultRecordUsage;
+    await record_(json.usage?.input_tokens ?? 0, json.usage?.output_tokens ?? 0);
+  }
+  return parsed;
+}
+
+async function callModel(texts: string[], settings: Settings, deps: TranslatorDeps, allowThinking = true, record = true): Promise<string[]> {
+  const profile = activeProfile(settings);
+  if (!profile.apiKey.trim()) throw new FatalError('no-key', '未设置 API Key');
+  return profile.protocol === 'anthropic'
+    ? callAnthropic(texts, profile, deps, record)
+    : callOpenAI(texts, profile, deps, allowThinking, record);
 }
 
 async function attemptWithRetries(items: TranslateItem[], settings: Settings, deps: TranslatorDeps): Promise<TranslateResult[]> {
@@ -252,11 +332,12 @@ interface Miss {
 
 export async function translateItems(items: TranslateItem[], deps: TranslatorDeps): Promise<TranslateResponse> {
   const settings = await deps.getSettings();
-  if (!settings.apiKey.trim()) return { ok: false, error: { code: 'no-key', message: '未设置 API Key' } };
+  const profile = activeProfile(settings);
+  if (!profile.apiKey.trim()) return { ok: false, error: { code: 'no-key', message: '未设置 API Key' } };
   if (!items.length) return { ok: true, results: [], failed: [] };
 
   const hashes = await Promise.all(
-    items.map((it) => sha256Hex(`${settings.model}\u0000${settings.reasoningEffort}\u0000${TARGET_LANG}\u0000${it.text}`)),
+    items.map((it) => sha256Hex(`${profile.protocol}\u0000${profile.model}\u0000${profile.reasoningEffort}\u0000${TARGET_LANG}\u0000${it.text}`)),
   );
   const cached = await deps.cache.getMany(hashes);
   const results: TranslateResult[] = [];
@@ -310,12 +391,13 @@ export async function translateItems(items: TranslateItem[], deps: TranslatorDep
 
 export async function testConnection(deps: TranslatorDeps): Promise<{ ok: boolean; message: string; latencyMs: number }> {
   const settings = await deps.getSettings();
+  const profile = activeProfile(settings);
   const now = deps.now ?? Date.now;
   const t0 = now();
-  if (!settings.apiKey.trim()) return { ok: false, message: '未设置 API Key', latencyMs: 0 };
+  if (!profile.apiKey.trim()) return { ok: false, message: '未设置 API Key', latencyMs: 0 };
   try {
     await callModel(['Hello'], settings, deps, true, false);
-    return { ok: true, message: `连接成功（${settings.model}）`, latencyMs: now() - t0 };
+    return { ok: true, message: `连接成功（${profile.model}）`, latencyMs: now() - t0 };
   } catch (e) {
     return { ok: false, message: e instanceof Error ? e.message : '连接失败', latencyMs: now() - t0 };
   }

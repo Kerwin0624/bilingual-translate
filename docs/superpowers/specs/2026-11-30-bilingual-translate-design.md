@@ -45,7 +45,7 @@
 | :- | :- | :- |
 | 形态 | Chrome 插件，不是 Mini App | Mini App 碰不到用户自己 Chrome 里已打开的网页 |
 | 触发方式 | 常驻悬浮窗，点一下翻译整页；「此网站总是自动翻译」可选 | Kerwin 指定，参考沉浸式翻译 |
-| 翻译引擎 | MiniMax API，每人用自己的 Key | Kerwin 指定；插件包不含 Key |
+| 翻译引擎 | 多套接口配置：OpenAI 兼容（MiniMax / DeepSeek / Kimi / 智谱 / 通义 / OpenRouter / Ollama…）或 Anthropic 协议（Claude 官方、MiniMax Anthropic 端点）；每人用自己的 Key | Kerwin 指定；插件包不含 Key |
 | 翻译管线 | 方案 A：批量 JSON | 每页 3–8 次请求，契合官方「合批」建议 |
 | 模型 | 用户可选，全部为 MiniMax；默认 `MiniMax-M3.1-Flash` | Kerwin 指定 |
 | 思考强度 | 用户可选；默认 `medium`（中） | Kerwin 指定 |
@@ -256,7 +256,7 @@ interface Unit {
 
 ## 11. 后台：翻译管线
 
-请求：
+请求按当前配置的协议分发。OpenAI 兼容：
 
 ```http
 POST {baseUrl}/chat/completions

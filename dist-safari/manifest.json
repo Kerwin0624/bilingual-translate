@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "双语对照翻译",
-  "version": "0.6.0",
+  "version": "0.7.0",
   "description": "把外文网页翻译成中文，原文与译文上下对照。",
   "permissions": [
     "storage",

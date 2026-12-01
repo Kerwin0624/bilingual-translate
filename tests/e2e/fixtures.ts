@@ -22,15 +22,15 @@ export const test = base.extend<{ context: BrowserContext; sw: Worker; extId: st
     await sw.evaluate(async (baseUrl: string) => {
       await chrome.storage.local.set({
         settings: {
-          apiKey: 'test-key',
-          baseUrl,
-          model: 'MiniMax-M3.1-Flash',
-          reasoningEffort: 'max',
+          profiles: [
+            { id: 'p1', label: 'test', protocol: 'openai', baseUrl, apiKey: 'test-key', model: 'MiniMax-M3.1-Flash', reasoningEffort: 'max' },
+          ],
+          activeProfileId: 'p1',
           displayMode: 'bilingual',
           alwaysTranslateHosts: [],
           disabledHosts: [],
           widgetPosition: 'bottom-right',
-          hasApiKey: true,
+          concurrency: 8,
         },
       });
     }, mock.baseUrl);
