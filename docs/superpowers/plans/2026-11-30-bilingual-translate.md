@@ -64,7 +64,7 @@
 ```json @file package.json
 {
   "name": "bilingual-translate",
-  "version": "0.7.0",
+  "version": "0.9.0",
   "private": true,
   "type": "module",
   "description": "把外文网页翻译成中文，原文与译文上下对照的 Chrome 扩展",
@@ -78,6 +78,15 @@
     "test:e2e": "npm run build:e2e && playwright test",
     "zip": "npm run build && node scripts/zip.mjs",
     "icons": "node scripts/make-icons.mjs"
+  },
+  "devDependencies": {
+    "@playwright/test": "^1.65.1",
+    "@types/chrome": "^0.3.9",
+    "@types/jsdom": "^30.0.0",
+    "@types/node": "^26.6.11",
+    "esbuild": "^0.28.2",
+    "jsdom": "^31.0.1",
+    "typescript": "^7.0.2"
   }
 }
 ```
@@ -601,7 +610,7 @@ export function createDom(html: string): { window: Window & typeof globalThis; d
 ```ts @file tests/extract.test.ts
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { extractUnits, nearestBlockAncestor, splitLongSegment } from '../src/content/extract.ts';
+import { extractUnits, isAuxUnit, nearestBlockAncestor, splitLongSegment } from '../src/content/extract.ts';
 import { createDom } from './helpers.ts';
 
 test('抽取段落、标题、列表项并标注类型', () => {
@@ -697,6 +706,21 @@ test('ignoreMarks 再扫描：复用已有 btx-wrap，不再嵌套新的', () =>
   assert.deepEqual(again.units.map((u) => u.segments[0]).sort(), ['Body text', 'Intro text']);
 });
 
+test('辅助区域判定：导航 / 侧栏 / 表头从简，正文与标题保持完整', () => {
+  const { document } = createDom(
+    '<nav><p>Nav link text</p></nav><aside>Side note text</aside><h2>Section title</h2>' +
+      '<p>Body text</p><table><tr><th>Header cell</th></tr></table>',
+  );
+  const { units } = extractUnits(document.body);
+  assert.deepEqual(units.map((u) => [u.kind, isAuxUnit(u)]), [
+    ['paragraph', true],
+    ['other', true],
+    ['heading', false],
+    ['paragraph', false],
+    ['cell', true],
+  ]);
+});
+
 test('nearestBlockAncestor：向上找到最近的块级祖先', () => {
   const { document } = createDom('<div class="box"><span class="inner">Some text</span></div>');
   const span = document.querySelector('.inner')!;
@@ -730,6 +754,15 @@ export interface Unit {
   kind: UnitKind;
   segments: string[];
   fontSize: number;
+}
+
+const AUX_CONTAINERS = 'nav, aside, header, footer, [role="navigation"], [role="complementary"], [role="banner"], [role="contentinfo"]';
+const PRIMARY_KINDS = new Set<UnitKind>(['heading', 'paragraph', 'list-item', 'quote', 'caption']);
+
+/** 辅助区域（导航 / 侧栏 / 表头 / 按钮等）：译文从简，不加框、不给深读入口。 */
+export function isAuxUnit(unit: Unit): boolean {
+  if (!PRIMARY_KINDS.has(unit.kind)) return true;
+  return Boolean(unit.el.closest(AUX_CONTAINERS));
 }
 
 export interface ExtractResult {
@@ -1030,7 +1063,7 @@ test('段落：占位 → 译文 → 恢复后与原始 HTML 完全一致', () =
   assert.equal(document.querySelector('.bt-trans')!.getAttribute('data-bt-state'), 'pending');
   injector.setTranslation(units[0]!.id, '你好，世界。');
   const block = document.querySelector('.bt-trans')!;
-  assert.equal(block.textContent, '你好，世界。');
+  assert.equal(block.querySelector('.bt-content')!.textContent, '你好，世界。');
   assert.equal(block.getAttribute('data-bt-state'), 'done');
   injector.removeAll();
   assert.equal(document.body.innerHTML, before);
@@ -1074,7 +1107,7 @@ test('多段译文用换行连接', () => {
   const { units } = extractUnits(document.body);
   injector.addPlaceholder(units[0]!);
   injector.setTranslation(units[0]!.id, '第一行\n第二行');
-  assert.equal(document.querySelector('.bt-trans')!.textContent, '第一行\n第二行');
+  assert.equal(document.querySelector('.bt-trans .bt-content')!.textContent, '第一行\n第二行');
 });
 
 test('错误状态与重试回到占位', () => {
@@ -1146,6 +1179,32 @@ test('grid 容器的子项：译文放进子项内部', () => {
   injector.addPlaceholder(units[0]!);
   assert.equal(document.querySelector('.cell > .bt-trans') !== null, true);
   assert.equal(document.querySelectorAll('.grid > div').length, 1);
+});
+
+test('辅助单元：行内贴旁边、无深读按钮；正文仍有深读按钮', () => {
+  const { document } = createDom('<nav>Home / Newsroom</nav><p>Hello world.</p>');
+  const injector = new Injector(document);
+  const { units } = extractUnits(document.body);
+  for (const u of units) injector.addPlaceholder(u);
+  const aux = document.querySelector('nav + .bt-trans')!;
+  assert.equal(aux.classList.contains('bt-aux'), true);
+  assert.equal(aux.getAttribute('data-bt-style'), 'aux');
+  assert.equal(aux.querySelector('.bt-deep-chip'), null);
+  const main = document.querySelector('p + .bt-trans')!;
+  assert.equal(main.classList.contains('bt-aux'), false);
+  assert.ok(main.querySelector('.bt-deep-chip'));
+});
+
+test('辅助单元在 td 里仍然用 child 模式，恢复后一致', () => {
+  const { document } = createDom('<table><tr><td>Cell text</td></tr></table>');
+  const before = document.body.innerHTML;
+  const injector = new Injector(document);
+  const { units } = extractUnits(document.body);
+  injector.addPlaceholder(units[0]!);
+  assert.equal(document.querySelector('td > .bt-trans.bt-aux') !== null, true);
+  assert.equal(document.querySelectorAll('tr > .bt-trans').length, 0);
+  injector.removeAll();
+  assert.equal(document.body.innerHTML, before);
 });
 
 test('重复 addPlaceholder 不重复插入', () => {
@@ -3026,21 +3085,30 @@ git commit -m "feat: 后台入口（消息路由、图标打开设置、快捷�
 ```ts @file tests/widget.test.ts
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import type { WidgetPos } from '../src/shared/types.ts';
 import { Widget } from '../src/content/widget.ts';
 import { createDom } from './helpers.ts';
 
 function setup() {
-  const { document } = createDom('<p>Hello world.</p>');
-  const calls = { toggle: 0, mode: '', always: false, settings: 0 };
+  const { document, window } = createDom('<p>Hello world.</p>');
+  const calls: { toggle: number; mode: string; always: boolean; settings: number; pos: WidgetPos | null } = {
+    toggle: 0, mode: '', always: false, settings: 0, pos: null,
+  };
   const widget = new Widget(document, {
     onToggle: () => { calls.toggle++; },
     onModeChange: (mode) => { calls.mode = mode; },
     onAlwaysTranslateChange: (on) => { calls.always = on; },
     onOpenSettings: () => { calls.settings++; },
+    onPositionChange: (pos) => { calls.pos = pos; },
   });
   const root = widget.host.shadowRoot!;
   const q = <T extends Element>(sel: string) => root.querySelector(sel) as T;
-  return { document, widget, calls, q };
+  const pointer = (type: string, x: number, y: number) => {
+    const ev = new window.Event(type, { bubbles: true });
+    Object.assign(ev, { clientX: x, clientY: y, pointerId: 1 });
+    return ev;
+  };
+  return { document, window, widget, calls, q, pointer };
 }
 
 test('挂在 documentElement 上、不进 body、带 Shadow DOM', () => {
@@ -3057,7 +3125,7 @@ test('点击圆钮与主按钮都触发 onToggle', () => {
   assert.equal(calls.toggle, 2);
 });
 
-test('状态：翻译中显示进度，完成显示对勾且主按钮变「显示原文」', () => {
+test('状态：翻译中显示进度，完成后主按钮变「显示原文」并出现绿点', () => {
   const { widget, q } = setup();
   assert.equal(q('.w').getAttribute('data-status'), 'idle');
   assert.equal(q('.btn.primary').textContent, '翻译本页');
@@ -3065,8 +3133,9 @@ test('状态：翻译中显示进度，完成显示对勾且主按钮变「显�
   assert.equal(q('.w').getAttribute('data-status'), 'translating');
   assert.equal(q('.count').textContent, '3/10');
   widget.update({ status: 'done' });
-  assert.equal(q('.glyph').textContent, '✓');
+  assert.equal(q('.w').getAttribute('data-status'), 'done');
   assert.equal(q('.btn.primary').textContent, '显示原文');
+  assert.ok(q('.logo'));
 });
 
 test('模式按钮触发 onModeChange 并高亮当前模式', () => {
@@ -3093,6 +3162,37 @@ test('设置入口触发 onOpenSettings；错误信息可见', () => {
   assert.equal(calls.settings, 1);
   widget.update({ status: 'error', message: 'API Key 无效' });
   assert.equal(q('.msg').textContent, 'API Key 无效');
+});
+
+test('默认右侧居中', () => {
+  const { q } = setup();
+  assert.equal(q('.w').getAttribute('data-pos'), 'right-middle');
+});
+
+test('拖动圆钮：贴到最近的边缘并回调位置', () => {
+  const { widget, calls, q, pointer } = setup();
+  const ball = q('.ball');
+  ball.dispatchEvent(pointer('pointerdown', 1000, 300));
+  ball.dispatchEvent(pointer('pointermove', 200, 420));
+  ball.dispatchEvent(pointer('pointerup', 200, 420));
+  // jsdom 没有布局：圆钮矩形为 0，按最左、最上贴边
+  assert.equal(calls.pos!.side, 'left');
+  assert.equal(calls.pos!.top, 8);
+  assert.equal(q('.w').getAttribute('data-pos'), 'custom');
+  widget.update({ custom: { side: 'right', top: 120 } });
+  const wrap = q<HTMLElement>('.w');
+  assert.equal(wrap.style.right, '8px');
+  assert.equal(wrap.style.left, 'auto');
+  assert.equal(wrap.style.top, '120px');
+});
+
+test('只按下松开不移动：不算拖动，不改位置', () => {
+  const { calls, q, pointer } = setup();
+  const ball = q('.ball');
+  ball.dispatchEvent(pointer('pointerdown', 1000, 300));
+  ball.dispatchEvent(pointer('pointerup', 1000, 300));
+  assert.equal(calls.pos, null);
+  assert.equal(calls.toggle, 0);
 });
 
 test('位置可切换；destroy 移除宿主', () => {
@@ -4539,7 +4639,10 @@ import type { AddressInfo } from 'node:net';
 
 export interface MockServer {
   baseUrl: string;
+  tavilyBaseUrl: string;
   readonly requests: number;
+  /** 每次翻译请求带上去的原文数组，按到达顺序记录。 */
+  readonly batches: string[][];
   setMode(mode: 'ok' | 'unauthorized'): void;
   close(): Promise<void>;
 }
@@ -4566,32 +4669,51 @@ const DICT: Record<string, string> = {
 const translate = (text: string): string => DICT[text] ?? '这是一段测试用的中文译文。';
 
 export async function startMockServer(): Promise<MockServer> {
-  const state = { requests: 0, mode: 'ok' as 'ok' | 'unauthorized' };
+  const state = { requests: 0, mode: 'ok' as 'ok' | 'unauthorized', batches: [] as string[][] };
   const server = http.createServer((req, res) => {
     const chunks: Buffer[] = [];
     req.on('data', (c: Buffer) => chunks.push(c));
     req.on('end', () => {
       res.setHeader('Content-Type', 'application/json');
-      if (req.method === 'GET' && req.url === '/v1/models') {
+      const url = req.url ?? '';
+      const body = chunks.length ? (JSON.parse(Buffer.concat(chunks).toString('utf8')) as Record<string, unknown>) : {};
+      if (req.method === 'GET' && url === '/v1/models') {
         res.end(JSON.stringify({ data: [{ id: 'MiniMax-M3.1-Flash' }, { id: 'MiniMax-M3' }] }));
         return;
       }
-      if (req.method === 'POST' && req.url === '/v1/chat/completions') {
+      if (req.method === 'POST' && url === '/tavily/search') {
+        res.end(JSON.stringify({ results: [{ title: '来源一', url: 'https://example.com/s1', content: '检索到的正文片段' }] }));
+        return;
+      }
+      if (req.method === 'POST' && (url === '/v1/messages' || url === '/v1/chat/completions')) {
         state.requests++;
         if (state.mode === 'unauthorized') {
           res.statusCode = 401;
-          res.end(JSON.stringify({ error: 'unauthorized' }));
+          res.end(JSON.stringify({ error: { type: 'authentication_error', message: 'unauthorized' } }));
           return;
         }
-        const body = JSON.parse(Buffer.concat(chunks).toString('utf8')) as { messages: Array<{ content: string }> };
-        const texts = JSON.parse(body.messages[1]!.content) as string[];
+        const anthropic = url === '/v1/messages';
+        const system = anthropic ? String(body.system ?? '') : String((body.messages as Array<{ content: string }>)[0]?.content ?? '');
+        const userText = anthropic
+          ? String((body.messages as Array<{ content: string }>)[0]?.content ?? '')
+          : String((body.messages as Array<{ content: string }>)[1]?.content ?? '');
+        let text: string;
+        if (system.includes('查询词')) text = JSON.stringify(['核对查询词']);
+        else if (system.includes('解读成一个 JSON 对象')) {
+          text = JSON.stringify({ one: '这是一段测试结论', terms: ['术语一：解释'], background: '测试背景', procurement: '测试启示', questions: ['追问一？', '追问二？'] });
+        } else if (system.includes('网页阅读助手')) text = '这是测试回答 [1]';
+        else {
+          const items = JSON.parse(userText) as string[];
+          state.batches.push(items);
+          text = JSON.stringify(items.map(translate));
+        }
+        const usage = anthropic ? { input_tokens: 10, output_tokens: 10 } : { prompt_tokens: 10, completion_tokens: 10 };
         res.end(
-          JSON.stringify({
-            id: 'mock',
-            choices: [{ index: 0, message: { role: 'assistant', content: JSON.stringify(texts.map(translate)) }, finish_reason: 'stop' }],
-            usage: { prompt_tokens: 10, completion_tokens: 10 },
-            base_resp: { status_code: 0, status_msg: 'success' },
-          }),
+          JSON.stringify(
+            anthropic
+              ? { content: [{ type: 'text', text }], usage, base_resp: { status_code: 0 } }
+              : { choices: [{ message: { content: text } }], usage, base_resp: { status_code: 0 } },
+          ),
         );
         return;
       }
@@ -4601,10 +4723,15 @@ export async function startMockServer(): Promise<MockServer> {
   });
   await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
   const { port } = server.address() as AddressInfo;
+  const base = `http://127.0.0.1:${port}`;
   return {
-    baseUrl: `http://127.0.0.1:${port}/v1`,
+    baseUrl: base + '/v1',
+    tavilyBaseUrl: base + '/tavily',
     get requests() {
       return state.requests;
+    },
+    get batches() {
+      return state.batches;
     },
     setMode(mode) {
       state.mode = mode;
@@ -4677,21 +4804,24 @@ export const test = base.extend<{ context: BrowserContext; sw: Worker; extId: st
     });
     let [sw] = context.serviceWorkers();
     if (!sw) sw = await context.waitForEvent('serviceworker');
-    await sw.evaluate(async (baseUrl: string) => {
+    await sw.evaluate(async (cfg: { baseUrl: string; tavilyBaseUrl: string }) => {
       await chrome.storage.local.set({
         settings: {
           profiles: [
-            { id: 'p1', label: 'test', protocol: 'openai', baseUrl, apiKey: 'test-key', model: 'MiniMax-M3.1-Flash', reasoningEffort: 'max' },
+            { id: 'p1', label: 'test', protocol: 'anthropic', baseUrl: cfg.baseUrl, apiKey: 'test-key', model: 'MiniMax-M3.1-Flash', reasoningEffort: 'max' },
           ],
           activeProfileId: 'p1',
           displayMode: 'bilingual',
           alwaysTranslateHosts: [],
           disabledHosts: [],
-          widgetPosition: 'bottom-right',
+          widgetPosition: 'right-middle',
+          widgetCustom: null,
           concurrency: 8,
+          tavilyKey: 'tvly-test',
+          tavilyBaseUrl: cfg.tavilyBaseUrl,
         },
       });
-    }, mock.baseUrl);
+    }, { baseUrl: mock.baseUrl, tavilyBaseUrl: mock.tavilyBaseUrl });
     await use(context);
     await context.close();
   },
@@ -4738,7 +4868,7 @@ async function scrollThrough(page: Page): Promise<void> {
   await page.evaluate(() => window.scrollTo(0, 0));
 }
 
-test('点击悬浮窗：先翻译视口内容，下半部分滚动后再翻', async ({ context, mock }) => {
+test('点击悬浮窗：先翻当前视口，其余在后台按顺序翻完（无需滚动）', async ({ context, mock }) => {
   const page = await openArticle(context);
   await page.evaluate(() => {
     const table = document.querySelector('table')!;
@@ -4751,9 +4881,10 @@ test('点击悬浮窗：先翻译视口内容，下半部分滚动后再翻', as
   const before = await page.evaluate(() => document.body.innerHTML);
   await page.locator(ball).click();
   await expect(page.locator('h1 + .bt-trans')).toContainText('NVIDIA 宣布扩大国家安全与出口管制合规项目');
-  await expect(page.locator(pending)).toHaveCount(0);
-  await expect(page.locator('td > .bt-trans')).toHaveCount(0);
-  await page.evaluate(() => window.scrollTo(0, document.body.scrollHeight));
+  // 视口下方的表格不在第一波请求里
+  expect(mock.batches.length).toBeGreaterThan(0);
+  expect(mock.batches[0]!.join(' ')).not.toContain('Worldwide');
+  // 不滚动也会把整页翻完
   await expect(page.locator('td > .bt-trans[data-bt-state="done"]')).toHaveCount(2);
   await expect(page.locator(pending)).toHaveCount(0);
   await expect(page.locator('pre + .bt-trans')).toHaveCount(0);
@@ -4762,6 +4893,91 @@ test('点击悬浮窗：先翻译视口内容，下半部分滚动后再翻', as
   expect(after).toContain('NVIDIA today announced');
   expect(after).not.toBe(before);
   expect(mock.requests).toBeGreaterThan(0);
+});
+
+test('悬浮钮默认右侧居中；拖动后贴到最近的边缘并记住位置', async ({ context, sw }) => {
+  const page = await openArticle(context);
+  const wrap = page.locator('#bt-widget-host .w');
+  await expect(wrap).toHaveAttribute('data-pos', 'right-middle');
+  const size = page.viewportSize()!;
+  const box = (await page.locator(ball).boundingBox())!;
+  expect(Math.abs(box.y + box.height / 2 - size.height / 2)).toBeLessThan(4);
+
+  await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
+  await page.mouse.down();
+  await page.mouse.move(200, 120, { steps: 8 });
+  await page.mouse.up();
+  await expect(wrap).toHaveAttribute('data-pos', 'custom');
+  await expect
+    .poll(async () =>
+      sw.evaluate(async () => {
+        const got = await chrome.storage.local.get('settings');
+        return (got.settings as { widgetCustom?: unknown } | undefined)?.widgetCustom ?? null;
+      }),
+    )
+    .toEqual({ side: 'left', top: 100 });
+  // 拖动结束时松手触发的 click 不应该开始翻译
+  await expect(page.locator('.bt-trans')).toHaveCount(0);
+
+  await page.reload();
+  await page.waitForSelector('#bt-widget-host', { state: 'attached' });
+  await expect(page.locator('#bt-widget-host .w')).toHaveAttribute('data-pos', 'custom');
+  const box2 = (await page.locator(ball).boundingBox())!;
+  expect(box2.x).toBeLessThan(40);
+});
+
+test('辅助区域从简：导航与表格行内贴旁边、无框、无深读按钮', async ({ context }) => {
+  const page = await openArticle(context);
+  await page.locator(ball).click();
+  const nav = page.locator('nav + .bt-trans');
+  await expect(nav).toHaveClass(/bt-aux/);
+  await expect(nav).toContainText('首页 / 新闻中心');
+  await expect(nav.locator('.bt-deep-chip')).toHaveCount(0);
+  await expect(page.locator('td > .bt-trans.bt-aux')).toHaveCount(2);
+  await expect(page.locator('td > .bt-trans .bt-deep-chip')).toHaveCount(0);
+  await expect(page.locator('h1 + .bt-trans .bt-deep-chip')).toHaveCount(1);
+  const style = await nav.evaluate((el) => {
+    const cs = getComputedStyle(el);
+    return { display: cs.display, border: cs.borderTopWidth, fontSize: parseFloat(cs.fontSize) };
+  });
+  const hostSize = await page.locator('nav').evaluate((el) => parseFloat(getComputedStyle(el).fontSize));
+  expect(style.display).toBe('inline');
+  expect(style.border).toBe('0px');
+  expect(style.fontSize).toBeLessThan(hostSize);
+});
+
+async function selectInTranslation(page: Page): Promise<void> {
+  await page.locator('h1 + .bt-trans').scrollIntoViewIfNeeded();
+  await page.waitForTimeout(400);
+  await page.evaluate(() => {
+    const content = document.querySelector('h1 + .bt-trans .bt-content')!;
+    const range = document.createRange();
+    range.selectNodeContents(content);
+    const sel = window.getSelection()!;
+    sel.removeAllRanges();
+    sel.addRange(range);
+    content.dispatchEvent(new MouseEvent('mouseup', { bubbles: true }));
+  });
+}
+
+test('划译文触发追问：上下文带上对应原文', async ({ context }) => {
+  const page = await openArticle(context);
+  await page.locator(ball).click();
+  await expect(page.locator('h1 + .bt-trans .bt-content')).toContainText('NVIDIA 宣布');
+  await selectInTranslation(page);
+  await page.locator('#bt-select-host button', { hasText: '追问' }).click();
+  await expect(page.locator('#bt-drawer-host .panel.open')).toBeVisible();
+  await expect(page.locator('#bt-drawer-host .quote')).toContainText('选中的译文：NVIDIA 宣布');
+  await expect(page.locator('#bt-drawer-host .quote')).toContainText('对应原文：NVIDIA Announces Expanded');
+});
+
+test('划译文触发深读：等同点该块的「深读」', async ({ context }) => {
+  const page = await openArticle(context);
+  await page.locator(ball).click();
+  await expect(page.locator('h1 + .bt-trans .bt-content')).toContainText('NVIDIA 宣布');
+  await selectInTranslation(page);
+  await page.locator('#bt-select-host button', { hasText: '深读' }).click();
+  await expect(page.locator('.bt-deep-card[data-bt-state="done"]')).toContainText('这是一段测试结论');
 });
 
 test('再点一次恢复原文，页面与翻译前完全一致', async ({ context }) => {
@@ -4822,6 +5038,38 @@ test('切换仅译文模式后原文隐藏，切回双语后恢复', async ({ co
   await expect(page.locator('h1')).toBeHidden();
   await page.locator('#bt-widget-host .seg button[data-mode="bilingual"]').click();
   await expect(page.locator('h1')).toBeVisible();
+});
+
+test('深读：点译文块上的「深读」出现结构化卡片', async ({ context }) => {
+  const page = await openArticle(context);
+  await page.locator(ball).click();
+  await expect(page.locator('h1 + .bt-trans .bt-content')).toContainText('NVIDIA 宣布');
+  await page.locator('h1 + .bt-trans .bt-deep-chip').click();
+  await expect(page.locator('.bt-deep-card[data-bt-state="done"]')).toContainText('这是一段测试结论');
+  await expect(page.locator('.bt-deep-card')).toContainText('测试启示');
+});
+
+test('追问：选中文字 → 工具条 → 抽屉里 Tab 接受预填并得到带来源的回答', async ({ context }) => {
+  const page = await openArticle(context);
+  await page.locator(ball).click();
+  await expect(page.locator('h1 + .bt-trans .bt-content')).toContainText('NVIDIA 宣布');
+  await page.locator('p').nth(1).scrollIntoViewIfNeeded();
+  await page.waitForTimeout(400);
+  await page.evaluate(() => {
+    const p = document.querySelectorAll('p')[1]!;
+    const range = document.createRange();
+    range.selectNodeContents(p);
+    const sel = window.getSelection()!;
+    sel.removeAllRanges();
+    sel.addRange(range);
+    p.dispatchEvent(new MouseEvent('mouseup', { bubbles: true }));
+  });
+  await page.locator('#bt-select-host button', { hasText: '追问' }).click();
+  await expect(page.locator('#bt-drawer-host .panel.open')).toBeVisible();
+  await page.locator('#bt-drawer-host textarea').press('Tab');
+  await page.locator('#bt-drawer-host .send').click();
+  await expect(page.locator('#bt-drawer-host .msg.a')).toContainText('这是测试回答');
+  await expect(page.locator('#bt-drawer-host .sources a')).toHaveCount(1);
 });
 
 test('Key 无效时给出明确提示', async ({ context, mock }) => {
@@ -4893,7 +5141,7 @@ test('截图：浅色与深色整页、悬浮窗展开态', async ({ context }) 
   await page.locator(ball).hover();
   await page.waitForTimeout(400);
   const size = page.viewportSize() ?? { width: 1280, height: 720 };
-  await page.screenshot({ path: 'shots/widget.png', clip: { x: size.width - 300, y: size.height - 300, width: 300, height: 300 } });
+  await page.screenshot({ path: 'shots/widget.png', clip: { x: size.width - 300, y: Math.max(0, size.height / 2 - 150), width: 300, height: 300 } });
 });
 ```
 
@@ -5070,6 +5318,11 @@ export interface ActiveProfileInfo {
   model: string;
 }
 
+export interface WidgetPos {
+  side: 'left' | 'right';
+  top: number;
+}
+
 export interface ModelList {
   syncedAt: string;
   baseUrl: string;
@@ -5086,6 +5339,7 @@ export interface PublicSettings {
   activeProfile: ActiveProfileInfo | null;
   features: Record<FeatureKey, FeatureModel>;
   hasTavilyKey: boolean;
+  widgetCustom: WidgetPos | null;
 }
 
 export interface Settings extends PublicSettings {
@@ -5193,7 +5447,8 @@ export const DEFAULT_SETTINGS: Settings = {
   displayMode: 'bilingual',
   alwaysTranslateHosts: [],
   disabledHosts: [],
-  widgetPosition: 'bottom-right',
+  widgetPosition: 'right-middle',
+  widgetCustom: null,
   concurrency: 8,
   hasApiKey: false,
   activeProfile: null,
@@ -5347,6 +5602,7 @@ export async function getPublicSettings(): Promise<PublicSettings> {
     activeProfile: { label: profile.label, protocol: profile.protocol, model: profile.model },
     features: settings.features,
     hasTavilyKey: settings.tavilyKey.trim().length > 0,
+    widgetCustom: settings.widgetCustom ?? null,
   };
 }
 
@@ -5699,6 +5955,7 @@ type Message =
   | { type: 'clear-cache' }
   | { type: 'open-options' }
   | { type: 'set-display-mode'; mode: DisplayMode }
+  | { type: 'set-widget-pos'; pos: { side: 'left' | 'right'; top: number } | null }
   | { type: 'set-feature-web'; feature: 'ask' | 'deep'; on: boolean }
   | { type: 'set-always-translate'; host: string; on: boolean };
 
@@ -5742,6 +5999,9 @@ async function handle(msg: Message): Promise<unknown> {
       return { ok: true };
     case 'set-display-mode':
       await saveSettings({ displayMode: msg.mode });
+      return { ok: true };
+    case 'set-widget-pos':
+      await saveSettings({ widgetCustom: msg.pos });
       return { ok: true };
     case 'set-feature-web': {
       const settings = await getSettings();
@@ -5810,8 +6070,8 @@ export function detectTheme(el: Element): Theme {
 
 ```ts @file src/content/select.ts
 export interface SelectCallbacks {
-  onAsk(text: string, block: Element | null): void;
-  onDeep(block: Element | null): void;
+  onAsk(text: string, block: Element | null, inTranslation: boolean): void;
+  onDeep(block: Element | null, inTranslation: boolean): void;
 }
 
 const CSS = `
@@ -5858,20 +6118,21 @@ export class SelectionPopover {
 
     let text = '';
     let block: Element | null = null;
+    let inTranslation = false;
     const hide = () => {
       bar.style.display = 'none';
     };
     ask.addEventListener('click', () => {
       hide();
-      this.cb.onAsk(text, block);
+      this.cb.onAsk(text, block, inTranslation);
     });
     deep.addEventListener('click', () => {
       hide();
-      this.cb.onDeep(block);
+      this.cb.onDeep(block, inTranslation);
     });
     doc.addEventListener('mouseup', (e) => {
       const path = typeof e.composedPath === 'function' ? e.composedPath() : [];
-      if (path.some((n) => n instanceof Element && (n.id === 'bt-select-host' || n.id === 'bt-widget-host' || n.id === 'bt-drawer-host' || n.classList.contains('bt-trans')))) return;
+      if (path.some((n) => n instanceof Element && (n.id === 'bt-select-host' || n.id === 'bt-widget-host' || n.id === 'bt-drawer-host'))) return;
       const sel = doc.defaultView?.getSelection();
       const picked = sel ? sel.toString().trim() : '';
       if (picked.length < 2 || !sel || sel.rangeCount === 0) {
@@ -5879,7 +6140,9 @@ export class SelectionPopover {
         return;
       }
       text = picked;
-      block = blockOf(sel.anchorNode);
+      const anchorEl = sel.anchorNode?.nodeType === 1 ? (sel.anchorNode as Element) : sel.anchorNode?.parentElement ?? null;
+      inTranslation = Boolean(anchorEl?.closest('.bt-trans'));
+      block = inTranslation ? anchorEl!.closest('.bt-trans') : blockOf(sel.anchorNode);
       const rect = sel.getRangeAt(0).getBoundingClientRect();
       bar.style.display = 'flex';
       const win = doc.defaultView!;
@@ -6238,7 +6501,7 @@ export function renderDeepError(doc: Document, message: string, onRetry: () => v
 
 ```ts @file src/content/inject.ts
 import type { DisplayMode } from '../shared/types.ts';
-import type { Unit } from './extract.ts';
+import { isAuxUnit, type Unit } from './extract.ts';
 
 interface BlockRecord {
   block: HTMLDivElement;
@@ -6282,27 +6545,34 @@ export class Injector {
     block.dataset.btLevel = unit.el.tagName;
     block.dataset.btTheme = this.themeFor(unit.el);
     block.style.setProperty('--bt-size', `${unit.fontSize * SIZE_FACTOR[unit.kind]}px`);
-    const chip = this.doc.createElement('button');
-    chip.type = 'button';
-    chip.className = 'bt-deep-chip';
-    chip.textContent = '深读';
-    chip.dataset.btDeep = unit.id;
+    const aux = isAuxUnit(unit);
+    if (aux) {
+      block.classList.add('bt-aux');
+      block.dataset.btStyle = 'aux';
+    }
     const content = this.doc.createElement('span');
     content.className = 'bt-content';
-    block.append(chip, content);
+    if (!aux) {
+      const chip = this.doc.createElement('button');
+      chip.type = 'button';
+      chip.className = 'bt-deep-chip';
+      chip.textContent = '深读';
+      chip.dataset.btDeep = unit.id;
+      block.appendChild(chip);
+    }
+    block.appendChild(content);
     this.fillSkeleton(block, content);
 
     const host = unit.el;
-    if (this.insertMode(host) === 'sibling') {
-      this.marked.add(host);
-      host.classList.add('bt-orig');
-      host.insertAdjacentElement('afterend', block);
-    } else {
+    this.marked.add(host);
+    if (this.insertMode(host) !== 'sibling') {
       // 译文作为宿主的最后一个子节点：不在 ul/ol/table/flex/grid 里新增兄弟节点，
       // 也不把原子节点包一层（包一层会打断 li > a 这类直接子选择器）
-      this.marked.add(host);
       host.classList.add('bt-orig-host');
       host.appendChild(block);
+    } else {
+      host.classList.add('bt-orig');
+      host.insertAdjacentElement('afterend', block);
     }
     this.records.set(unit.id, { block, unit, content });
   }
@@ -6419,7 +6689,7 @@ export class Injector {
 ```
 
 ```ts @file src/content/widget.ts
-import type { DisplayMode, WidgetPosition } from '../shared/types.ts';
+import type { DisplayMode, WidgetPosition, WidgetPos } from '../shared/types.ts';
 import { detectTheme } from './theme.ts';
 
 export type WidgetStatus = 'idle' | 'translating' | 'done' | 'error';
@@ -6433,6 +6703,7 @@ export interface WidgetState {
   position: WidgetPosition;
   message: string;
   hidden: boolean;
+  custom: WidgetPos | null;
 }
 
 export interface WidgetCallbacks {
@@ -6440,6 +6711,7 @@ export interface WidgetCallbacks {
   onModeChange(mode: DisplayMode): void;
   onAlwaysTranslateChange(on: boolean): void;
   onOpenSettings(): void;
+  onPositionChange?(pos: WidgetPos): void;
 }
 
 const SVG_NS = 'http://www.w3.org/2000/svg';
@@ -6456,7 +6728,12 @@ const CSS = `
   color: #f2f4f7; pointer-events: none;
 }
 .w[data-pos="bottom-left"] { right: auto; left: 20px; align-items: flex-start; }
-.w[data-pos="right-middle"] { bottom: auto; top: 50%; transform: translateY(-50%); flex-direction: row-reverse; }
+.w[data-pos="right-middle"] { bottom: auto; top: 50%; transform: translateY(-50%); flex-direction: row; align-items: center; }
+.w[data-pos="custom"] { bottom: auto; flex-direction: row; align-items: center; }
+/* 圆钮与卡片之间的空隙也要能悬停：否则鼠标一过缝隙卡片就收起，点不到里面的按钮 */
+.w::before { content: ""; position: absolute; pointer-events: auto; left: 0; right: 0; bottom: 0; height: 50px; }
+.w[data-pos="right-middle"]::before, .w[data-pos="custom"]::before { bottom: auto; top: 50%; height: 52px; margin-top: -26px; left: auto; right: 0; width: 50px; }
+.w[data-pos="custom"][data-side="left"]::before { right: auto; left: 0; }
 .ball {
   pointer-events: auto; position: relative; width: ${SIZE}px; height: ${SIZE}px; border-radius: 50%; padding: 0;
   border: 1px solid rgba(0, 0, 0, .08); background: rgba(255, 255, 255, .9);
@@ -6513,9 +6790,10 @@ export class Widget {
     total: 0,
     mode: 'bilingual',
     alwaysTranslate: false,
-    position: 'bottom-right',
+    position: 'right-middle',
     message: '',
     hidden: false,
+    custom: null,
   };
   private doc: Document;
   private cb: WidgetCallbacks;
@@ -6527,6 +6805,7 @@ export class Widget {
   private segButtons: HTMLButtonElement[] = [];
   private always: HTMLInputElement;
   private msg: HTMLSpanElement;
+  private liftBottom = '';
 
   constructor(doc: Document, cb: WidgetCallbacks) {
     this.doc = doc;
@@ -6583,7 +6862,19 @@ export class Widget {
     this.ball = doc.createElement('button');
     this.ball.className = 'ball';
     this.ball.type = 'button';
-    this.ball.addEventListener('click', () => this.cb.onToggle());
+    let justDragged = false;
+    this.ball.addEventListener('click', () => {
+      if (justDragged) return;
+      this.cb.onToggle();
+    });
+    this.attachDrag((pos) => {
+      justDragged = true;
+      setTimeout(() => {
+        justDragged = false;
+      }, 60);
+      this.update({ custom: pos });
+      this.cb.onPositionChange?.(pos);
+    });
 
     const ring = doc.createElementNS(SVG_NS, 'svg');
     ring.setAttribute('class', 'ring');
@@ -6618,7 +6909,7 @@ export class Widget {
     root.appendChild(this.wrap);
     doc.documentElement.appendChild(this.host);
     this.wrap.dataset.theme = detectTheme(doc.body);
-    this.avoidOverlap();
+    this.liftBottom = this.measureLift();
     this.render();
   }
 
@@ -6631,10 +6922,54 @@ export class Widget {
     this.host.remove();
   }
 
-  /** 右下角如果压着站点的固定按钮（客服、回到顶部等），把悬浮钮抬到它上方。 */
-  private avoidOverlap(): void {
+  /** 按住圆钮拖动；松手后贴到最近的左 / 右边缘并记住纵向位置。 */
+  private attachDrag(onDrop: (pos: WidgetPos) => void): void {
     const win = this.doc.defaultView;
-    if (!win || !this.doc.body || typeof this.doc.elementsFromPoint !== 'function') return;
+    if (!win) return;
+    let start: { x: number; y: number; left: number; top: number; moved: boolean } | null = null;
+    this.ball.addEventListener('pointerdown', (e) => {
+      // 先把容器钉在当前位置，再按指针位移整体平移：圆钮跟手，不会跳
+      const rect = this.wrap.getBoundingClientRect();
+      this.wrap.style.transform = 'none';
+      this.wrap.style.bottom = 'auto';
+      // right 必须一起清掉：left 和 right 同时存在时容器会被拉满宽，圆钮就贴不回左边
+      this.wrap.style.right = 'auto';
+      this.wrap.style.left = rect.left + 'px';
+      this.wrap.style.top = rect.top + 'px';
+      start = { x: e.clientX, y: e.clientY, left: rect.left, top: rect.top, moved: false };
+      try {
+        this.ball.setPointerCapture(e.pointerId);
+      } catch {
+        // 某些环境不支持指针捕获
+      }
+    });
+    this.ball.addEventListener('pointermove', (e) => {
+      if (!start) return;
+      const dx = e.clientX - start.x;
+      const dy = e.clientY - start.y;
+      if (Math.abs(dx) + Math.abs(dy) > 3) start.moved = true;
+      this.wrap.style.left = start.left + dx + 'px';
+      this.wrap.style.top = start.top + dy + 'px';
+    });
+    const end = () => {
+      if (!start) return;
+      const moved = start.moved;
+      start = null;
+      const rect = this.ball.getBoundingClientRect();
+      const side: 'left' | 'right' = rect.left + rect.width / 2 < win.innerWidth / 2 ? 'left' : 'right';
+      // 悬停时圆钮会放大一点，按未放大的尺寸折算，松手后位置不会跳
+      const top = Math.max(8, Math.min(win.innerHeight - SIZE - 8, Math.round(rect.top + (rect.height - SIZE) / 2)));
+      this.update({ custom: { side, top } });
+      if (moved) onDrop({ side, top });
+    };
+    this.ball.addEventListener('pointerup', end);
+    this.ball.addEventListener('pointercancel', end);
+  }
+
+  /** 右下角如果压着站点的固定按钮（客服、回到顶部等），返回需要抬高的高度。 */
+  private measureLift(): string {
+    const win = this.doc.defaultView;
+    if (!win || !this.doc.body || typeof this.doc.elementsFromPoint !== 'function') return '';
     const x = win.innerWidth - 20 - SIZE / 2;
     const y = win.innerHeight - 24 - SIZE / 2;
     for (const el of this.doc.elementsFromPoint(x, y)) {
@@ -6642,9 +6977,9 @@ export class Widget {
       if (win.getComputedStyle(el).position !== 'fixed') continue;
       const rect = el.getBoundingClientRect();
       if (rect.height <= 0 || rect.height > 400) continue;
-      this.wrap.style.bottom = `${Math.round(win.innerHeight - rect.top + 12)}px`;
-      return;
+      return `${Math.round(win.innerHeight - rect.top + 12)}px`;
     }
+    return '';
   }
 
   private render(): void {
@@ -6652,7 +6987,26 @@ export class Widget {
     const translated = s.status === 'translating' || s.status === 'done';
     this.wrap.dataset.status = s.status;
     this.wrap.dataset.hidden = String(s.hidden);
-    this.wrap.dataset.pos = s.position;
+    this.wrap.dataset.pos = s.custom ? 'custom' : s.position;
+    this.wrap.dataset.side = s.custom ? s.custom.side : '';
+    if (s.custom) {
+      // 容器里卡片比圆钮高：把容器上移半个高差，圆钮顶端正好落在记下的位置上
+      const lift = ((this.wrap.offsetHeight || SIZE) - SIZE) / 2;
+      this.wrap.style.top = s.custom.top - lift + 'px';
+      this.wrap.style.bottom = 'auto';
+      this.wrap.style.transform = 'none';
+      this.wrap.style.left = s.custom.side === 'left' ? '8px' : 'auto';
+      this.wrap.style.right = s.custom.side === 'right' ? '8px' : 'auto';
+      // 卡片在 DOM 里排在圆钮前面：靠右时正序（卡片在左），靠左时反序（卡片在右）
+      this.wrap.style.flexDirection = s.custom.side === 'left' ? 'row-reverse' : 'row';
+    } else {
+      this.wrap.style.top = '';
+      this.wrap.style.bottom = s.position === 'bottom-right' ? this.liftBottom : '';
+      this.wrap.style.transform = '';
+      this.wrap.style.left = '';
+      this.wrap.style.right = '';
+      this.wrap.style.flexDirection = '';
+    }
     this.primary.textContent = translated ? '显示原文' : '翻译本页';
     this.ball.setAttribute('aria-label', translated ? '显示原文' : '翻译本页');
     this.count.textContent = `${s.done}/${s.total}`;
@@ -6668,7 +7022,7 @@ export class Widget {
 
 ```ts @file src/content/index.ts
 import { DEFAULT_FEATURES } from '../shared/constants.ts';
-import type { AskResponse, DisplayMode, FeatureKey, FeatureModel, PublicSettings, TranslateItem, TranslateResponse } from '../shared/types.ts';
+import type { AskResponse, DisplayMode, FeatureKey, FeatureModel, PublicSettings, TranslateItem, TranslateResponse, WidgetPos } from '../shared/types.ts';
 import { renderDeepCard, renderDeepError, renderDeepLoading } from './deepcard.ts';
 import { Drawer } from './drawer.ts';
 import { SelectionPopover } from './select.ts';
@@ -6684,16 +7038,16 @@ const DEFAULT_PUBLIC: PublicSettings = {
   displayMode: 'bilingual',
   alwaysTranslateHosts: [],
   disabledHosts: [],
-  widgetPosition: 'bottom-right',
+  widgetPosition: 'right-middle',
   concurrency: 8,
   hasApiKey: false,
   activeProfile: null,
   features: DEFAULT_FEATURES,
   hasTavilyKey: false,
+  widgetCustom: null,
 };
 
-const VISIBLE_MARGIN = '400px 0px';
-const FLUSH_DELAY_MS = 120;
+const WAVE_SIZE = 40;
 
 class PageTranslator {
   private settings: PublicSettings = DEFAULT_PUBLIC;
@@ -6704,14 +7058,13 @@ class PageTranslator {
   private injector: Injector;
   private widget: Widget | null = null;
   private domObserver: DomObserver | null = null;
-  private io: IntersectionObserver | null = null;
   private units = new Map<string, Unit>();
   private byEl = new Map<Element, Unit>();
   private order = new Map<string, number>();
   private queued = new Set<string>();
   private doneIds = new Set<string>();
-  private pending: Unit[] = [];
-  private flushTimer: ReturnType<typeof setTimeout> | null = null;
+  private queue: Unit[] = [];
+  private pumpToken = 0;
   private nextId = 1;
   private url = location.href;
   private popover: SelectionPopover | null = null;
@@ -6734,10 +7087,11 @@ class PageTranslator {
       onModeChange: (mode) => void this.setMode(mode),
       onAlwaysTranslateChange: (on) => void this.setAlwaysTranslate(on),
       onOpenSettings: () => void this.send({ type: 'open-options' }),
+      onPositionChange: (pos) => void this.setWidgetPos(pos),
     });
     this.injector.applyDisplayMode(this.settings.displayMode);
     this.popover = new SelectionPopover(this.doc, {
-      onAsk: (text) => this.openAsk(this.pageContext(text)),
+      onAsk: (text, block, inTranslation) => this.askFromSelection(text, block, inTranslation),
       onDeep: (block) => this.openDeep(block),
     });
     this.drawer = new Drawer(this.doc, {
@@ -6776,6 +7130,9 @@ class PageTranslator {
       // 客户端渲染的页面此刻可能还是空壳：保持会话、继续观察，内容到达后再翻
       this.status = 'idle';
       this.message = '此页面暂时没有可翻译的外文内容';
+    } else {
+      this.enqueue(units);
+      void this.pump();
     }
     this.syncWidget();
   }
@@ -6799,6 +7156,11 @@ class PageTranslator {
     await this.send({ type: 'set-display-mode', mode });
   }
 
+  async setWidgetPos(pos: WidgetPos): Promise<void> {
+    this.settings.widgetCustom = pos;
+    await this.send({ type: 'set-widget-pos', pos });
+  }
+
   async setAlwaysTranslate(on: boolean): Promise<void> {
     const host = location.hostname;
     const set = new Set(this.settings.alwaysTranslateHosts);
@@ -6810,19 +7172,16 @@ class PageTranslator {
   }
 
   private reset(): void {
+    this.pumpToken++;
     this.domObserver?.disconnect();
     this.domObserver = null;
-    this.io?.disconnect();
-    this.io = null;
-    if (this.flushTimer) clearTimeout(this.flushTimer);
-    this.flushTimer = null;
     this.injector.removeAll();
     this.units.clear();
     this.byEl.clear();
     this.order.clear();
     this.queued.clear();
     this.doneIds.clear();
-    this.pending = [];
+    this.queue = [];
     this.active = false;
     this.message = '';
   }
@@ -6834,70 +7193,70 @@ class PageTranslator {
   }
 
   private startObservers(): void {
-    if (!this.domObserver) {
-      this.domObserver = createDomObserver(
-        this.doc.body,
-        {
-          onAdded: (nodes) => this.onNodesAdded(nodes),
-          onTextChanged: (node) => this.onTextChanged(node),
-          onAttributes: (el) => this.onAttributesChanged(el),
-        },
-        (node) => this.isOwnNode(node),
-      );
-    }
-    if (!this.io) {
-      const win = this.doc.defaultView;
-      if (win && 'IntersectionObserver' in win) {
-        this.io = new win.IntersectionObserver((entries) => this.onIntersect(entries), { rootMargin: VISIBLE_MARGIN });
-      }
-    }
-    if (this.io) {
-      for (const unit of this.units.values()) this.io.observe(unit.el);
-    } else {
-      for (const unit of this.units.values()) this.enqueue(unit);
-      this.scheduleFlush();
-    }
+    if (this.domObserver) return;
+    this.domObserver = createDomObserver(
+      this.doc.body,
+      {
+        onAdded: (nodes) => this.onNodesAdded(nodes),
+        onTextChanged: (node) => this.onTextChanged(node),
+        onAttributes: (el) => this.onAttributesChanged(el),
+      },
+      (node) => this.isOwnNode(node),
+    );
   }
 
-  private onIntersect(entries: IntersectionObserverEntry[]): void {
-    if (!this.active) return;
-    let added = false;
-    for (const entry of entries) {
-      if (!entry.isIntersecting) continue;
-      const unit = this.byEl.get(entry.target);
-      if (!unit) continue;
-      this.io?.unobserve(entry.target);
+  private enqueue(units: Unit[]): void {
+    for (const unit of units) {
       if (this.queued.has(unit.id)) continue;
-      this.enqueue(unit);
-      added = true;
+      this.queued.add(unit.id);
+      this.queue.push(unit);
     }
-    if (added) this.scheduleFlush();
   }
 
-  private enqueue(unit: Unit): void {
-    if (this.queued.has(unit.id)) return;
-    this.queued.add(unit.id);
-    this.pending.push(unit);
+  /** 单元是否落在当前视口里（第一波优先翻这些）。 */
+  private inViewport(unit: Unit): boolean {
+    const win = this.doc.defaultView;
+    if (!win) return false;
+    const rect = unit.el.getBoundingClientRect();
+    return rect.bottom > 0 && rect.top < win.innerHeight;
   }
 
-  private scheduleFlush(): void {
-    if (this.flushTimer) return;
-    this.flushTimer = setTimeout(() => {
-      this.flushTimer = null;
-      void this.flush();
-    }, FLUSH_DELAY_MS);
+  private takeWave(viewportOnly: boolean): Unit[] {
+    const wave: Unit[] = [];
+    const rest: Unit[] = [];
+    for (const unit of this.queue) {
+      if (wave.length < WAVE_SIZE && (!viewportOnly || this.inViewport(unit))) wave.push(unit);
+      else rest.push(unit);
+    }
+    this.queue = rest;
+    return wave;
   }
 
-  private async flush(): Promise<void> {
-    if (!this.pending.length) return;
+  /**
+   * 先翻当前视口，再按文档顺序在后台把剩下的翻完：
+   * 用户滚到下面时看到的已经是译文，而不是才开始请求。
+   */
+  private async pump(): Promise<void> {
+    const token = ++this.pumpToken;
     const epoch = this.epoch;
-    this.pruneDetached();
-    const units = this.pending.splice(0).sort((a, b) => (this.order.get(a.id) ?? 0) - (this.order.get(b.id) ?? 0));
-    for (const unit of units) this.injector.addPlaceholder(unit);
-    this.syncWidget();
-    await this.translateUnits(units, epoch);
-    if (epoch !== this.epoch) return;
-    if (this.active && this.doneIds.size === this.units.size) this.status = 'done';
+    let viewportOnly = true;
+    while (this.active && token === this.pumpToken && epoch === this.epoch) {
+      this.pruneDetached();
+      let units = this.takeWave(viewportOnly);
+      let skeleton = viewportOnly;
+      viewportOnly = false;
+      if (!units.length) {
+        units = this.takeWave(false);
+        skeleton = false;
+      }
+      if (!units.length) break;
+      // 第一波先放骨架，用户马上看到反馈；后台波次等结果回来再插入，避免把正在读的内容顶走
+      if (skeleton) for (const unit of units) this.injector.addPlaceholder(unit);
+      this.syncWidget();
+      await this.translateUnits(units, epoch);
+    }
+    if (token !== this.pumpToken || epoch !== this.epoch) return;
+    if (this.active && !this.queue.length && this.doneIds.size === this.units.size) this.status = 'done';
     this.syncWidget();
   }
 
@@ -6910,7 +7269,7 @@ class PageTranslator {
       this.queued.delete(id);
       this.doneIds.delete(id);
     }
-    this.pending = this.pending.filter((u) => u.el.isConnected);
+    this.queue = this.queue.filter((u) => u.el.isConnected);
   }
 
   private async translateUnits(units: Unit[], epoch = this.epoch): Promise<void> {
@@ -6944,6 +7303,7 @@ class PageTranslator {
     if (epoch !== this.epoch) return;
 
     for (const unit of units) {
+      this.injector.addPlaceholder(unit);
       const parts = collected.get(unit.id);
       if (fatals.length) {
         this.injector.setError(unit.id, `${fatals[0]} · 点击重试`);
@@ -7029,18 +7389,20 @@ class PageTranslator {
   }
 
   private addNewUnits(scanRoot: Element): boolean {
-    let added = false;
+    const fresh: Unit[] = [];
     const { units } = extractUnits(scanRoot, { idStart: this.nextId });
     for (const unit of units) {
       if (this.byEl.has(unit.el)) continue;
       this.units.set(unit.id, unit);
       this.byEl.set(unit.el, unit);
       this.order.set(unit.id, this.order.size);
-      this.io?.observe(unit.el);
-      added = true;
+      fresh.push(unit);
     }
     this.nextId += units.length;
-    return added;
+    if (!fresh.length) return false;
+    this.enqueue(fresh);
+    void this.pump();
+    return true;
   }
 
   private findOwner(el: Element | null): Unit | undefined {
@@ -7118,9 +7480,32 @@ class PageTranslator {
     }
   }
 
+  /** 译文块、译文里的选区、原文块都能定位到所属单元。 */
+  private unitOf(block: Element | null): Unit | undefined {
+    if (!block) return undefined;
+    const uid = (block.closest?.('.bt-trans[data-bt-for]') as HTMLElement | null)?.dataset.btFor;
+    if (uid) {
+      const hit = this.units.get(uid);
+      if (hit) return hit;
+    }
+    return [...this.units.values()].find((u) => u.el === block || u.el.contains(block));
+  }
+
+  private askFromSelection(text: string, block: Element | null, inTranslation: boolean): void {
+    if (!inTranslation) {
+      this.openAsk(this.pageContext(text));
+      return;
+    }
+    // 划的是译文：把对应原文一起带上，模型才答得准
+    const unit = this.unitOf(block);
+    const original = unit ? unit.segments.join('\n') : '';
+    const head = original && original !== text ? `选中的译文：${text}\n对应原文：${original}` : `选中的译文：${text}`;
+    this.openAsk(`${head}\n\n页面标题：${this.doc.title}\n网址：${location.href}`);
+  }
+
   private openDeep(block: Element | null): void {
     if (!block) return;
-    const unit = [...this.units.values()].find((u) => u.el === block || u.el.contains(block));
+    const unit = this.unitOf(block);
     const text = unit ? unit.segments.join('\n') : (block.textContent ?? '').trim();
     if (!text) return;
     const anchor = unit ? this.doc.querySelector('.bt-trans[data-bt-for="' + unit.id + '"]') ?? block : block;
@@ -7193,6 +7578,7 @@ class PageTranslator {
       alwaysTranslate: this.settings.alwaysTranslateHosts.includes(location.hostname),
       position: this.settings.widgetPosition,
       message: this.message,
+      custom: this.settings.widgetCustom ?? null,
     });
   }
 }
@@ -7304,6 +7690,17 @@ html.bt-translation-only .bt-orig-host > :not(.bt-trans) { display: none !import
   .bt-deep-card { background: #1e2125; color: #e3e5e8; border-color: #2f343a; }
   .bt-deep-q { background: #1e2125; color: #e3e5e8; border-color: #2f343a; }
 }
+
+.bt-trans.bt-aux {
+  display: inline; margin: 0 0 0 6px; padding: 0; border: 0; background: transparent;
+  font-size: .82em; line-height: 1.4; color: #4b5563; white-space: normal; vertical-align: baseline;
+}
+.bt-trans.bt-aux[data-bt-state="pending"] { border: 0; color: #a3a9b3; }
+.bt-trans.bt-aux .bt-content { display: inline; }
+.bt-trans.bt-aux .bt-skel { display: inline; }
+.bt-trans.bt-aux .bt-skel i { display: inline-block; width: 44px; height: 9px; margin: 0 4px 0 0; vertical-align: middle; border-radius: 5px; }
+.bt-trans.bt-aux .bt-skel i:last-child { display: none; }
+@media (prefers-color-scheme: dark) { .bt-trans.bt-aux { color: #aab1ba; } }
 ```
 
 ```html @file src/options/options.html
@@ -7845,7 +8242,7 @@ button.small { height: 28px; padding: 0 10px; font-size: 12px; }
 {
   "manifest_version": 3,
   "name": "双语对照翻译",
-  "version": "0.8.0",
+  "version": "0.9.0",
   "description": "把外文网页翻译成中文，原文与译文上下对照。",
   "permissions": [
     "storage",

@@ -97,3 +97,14 @@ html.bt-translation-only .bt-orig-host > :not(.bt-trans) { display: none !import
   .bt-deep-card { background: #1e2125; color: #e3e5e8; border-color: #2f343a; }
   .bt-deep-q { background: #1e2125; color: #e3e5e8; border-color: #2f343a; }
 }
+
+.bt-trans.bt-aux {
+  display: inline; margin: 0 0 0 6px; padding: 0; border: 0; background: transparent;
+  font-size: .82em; line-height: 1.4; color: #4b5563; white-space: normal; vertical-align: baseline;
+}
+.bt-trans.bt-aux[data-bt-state="pending"] { border: 0; color: #a3a9b3; }
+.bt-trans.bt-aux .bt-content { display: inline; }
+.bt-trans.bt-aux .bt-skel { display: inline; }
+.bt-trans.bt-aux .bt-skel i { display: inline-block; width: 44px; height: 9px; margin: 0 4px 0 0; vertical-align: middle; border-radius: 5px; }
+.bt-trans.bt-aux .bt-skel i:last-child { display: none; }
+@media (prefers-color-scheme: dark) { .bt-trans.bt-aux { color: #aab1ba; } }

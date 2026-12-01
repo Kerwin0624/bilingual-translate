@@ -1,6 +1,6 @@
 export interface SelectCallbacks {
-  onAsk(text: string, block: Element | null): void;
-  onDeep(block: Element | null): void;
+  onAsk(text: string, block: Element | null, inTranslation: boolean): void;
+  onDeep(block: Element | null, inTranslation: boolean): void;
 }
 
 const CSS = `
@@ -47,20 +47,21 @@ export class SelectionPopover {
 
     let text = '';
     let block: Element | null = null;
+    let inTranslation = false;
     const hide = () => {
       bar.style.display = 'none';
     };
     ask.addEventListener('click', () => {
       hide();
-      this.cb.onAsk(text, block);
+      this.cb.onAsk(text, block, inTranslation);
     });
     deep.addEventListener('click', () => {
       hide();
-      this.cb.onDeep(block);
+      this.cb.onDeep(block, inTranslation);
     });
     doc.addEventListener('mouseup', (e) => {
       const path = typeof e.composedPath === 'function' ? e.composedPath() : [];
-      if (path.some((n) => n instanceof Element && (n.id === 'bt-select-host' || n.id === 'bt-widget-host' || n.id === 'bt-drawer-host' || n.classList.contains('bt-trans')))) return;
+      if (path.some((n) => n instanceof Element && (n.id === 'bt-select-host' || n.id === 'bt-widget-host' || n.id === 'bt-drawer-host'))) return;
       const sel = doc.defaultView?.getSelection();
       const picked = sel ? sel.toString().trim() : '';
       if (picked.length < 2 || !sel || sel.rangeCount === 0) {
@@ -68,7 +69,9 @@ export class SelectionPopover {
         return;
       }
       text = picked;
-      block = blockOf(sel.anchorNode);
+      const anchorEl = sel.anchorNode?.nodeType === 1 ? (sel.anchorNode as Element) : sel.anchorNode?.parentElement ?? null;
+      inTranslation = Boolean(anchorEl?.closest('.bt-trans'));
+      block = inTranslation ? anchorEl!.closest('.bt-trans') : blockOf(sel.anchorNode);
       const rect = sel.getRangeAt(0).getBoundingClientRect();
       bar.style.display = 'flex';
       const win = doc.defaultView!;

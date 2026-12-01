@@ -1,5 +1,5 @@
 import type { DisplayMode } from '../shared/types.ts';
-import type { Unit } from './extract.ts';
+import { isAuxUnit, type Unit } from './extract.ts';
 
 interface BlockRecord {
   block: HTMLDivElement;
@@ -43,27 +43,34 @@ export class Injector {
     block.dataset.btLevel = unit.el.tagName;
     block.dataset.btTheme = this.themeFor(unit.el);
     block.style.setProperty('--bt-size', `${unit.fontSize * SIZE_FACTOR[unit.kind]}px`);
-    const chip = this.doc.createElement('button');
-    chip.type = 'button';
-    chip.className = 'bt-deep-chip';
-    chip.textContent = '深读';
-    chip.dataset.btDeep = unit.id;
+    const aux = isAuxUnit(unit);
+    if (aux) {
+      block.classList.add('bt-aux');
+      block.dataset.btStyle = 'aux';
+    }
     const content = this.doc.createElement('span');
     content.className = 'bt-content';
-    block.append(chip, content);
+    if (!aux) {
+      const chip = this.doc.createElement('button');
+      chip.type = 'button';
+      chip.className = 'bt-deep-chip';
+      chip.textContent = '深读';
+      chip.dataset.btDeep = unit.id;
+      block.appendChild(chip);
+    }
+    block.appendChild(content);
     this.fillSkeleton(block, content);
 
     const host = unit.el;
-    if (this.insertMode(host) === 'sibling') {
-      this.marked.add(host);
-      host.classList.add('bt-orig');
-      host.insertAdjacentElement('afterend', block);
-    } else {
+    this.marked.add(host);
+    if (this.insertMode(host) !== 'sibling') {
       // 译文作为宿主的最后一个子节点：不在 ul/ol/table/flex/grid 里新增兄弟节点，
       // 也不把原子节点包一层（包一层会打断 li > a 这类直接子选择器）
-      this.marked.add(host);
       host.classList.add('bt-orig-host');
       host.appendChild(block);
+    } else {
+      host.classList.add('bt-orig');
+      host.insertAdjacentElement('afterend', block);
     }
     this.records.set(unit.id, { block, unit, content });
   }

@@ -25,7 +25,7 @@ async function scrollThrough(page: Page): Promise<void> {
   await page.evaluate(() => window.scrollTo(0, 0));
 }
 
-test('点击悬浮窗：先翻译视口内容，下半部分滚动后再翻', async ({ context, mock }) => {
+test('点击悬浮窗：先翻当前视口，其余在后台按顺序翻完（无需滚动）', async ({ context, mock }) => {
   const page = await openArticle(context);
   await page.evaluate(() => {
     const table = document.querySelector('table')!;
@@ -38,9 +38,10 @@ test('点击悬浮窗：先翻译视口内容，下半部分滚动后再翻', as
   const before = await page.evaluate(() => document.body.innerHTML);
   await page.locator(ball).click();
   await expect(page.locator('h1 + .bt-trans')).toContainText('NVIDIA 宣布扩大国家安全与出口管制合规项目');
-  await expect(page.locator(pending)).toHaveCount(0);
-  await expect(page.locator('td > .bt-trans')).toHaveCount(0);
-  await page.evaluate(() => window.scrollTo(0, document.body.scrollHeight));
+  // 视口下方的表格不在第一波请求里
+  expect(mock.batches.length).toBeGreaterThan(0);
+  expect(mock.batches[0]!.join(' ')).not.toContain('Worldwide');
+  // 不滚动也会把整页翻完
   await expect(page.locator('td > .bt-trans[data-bt-state="done"]')).toHaveCount(2);
   await expect(page.locator(pending)).toHaveCount(0);
   await expect(page.locator('pre + .bt-trans')).toHaveCount(0);
@@ -49,6 +50,91 @@ test('点击悬浮窗：先翻译视口内容，下半部分滚动后再翻', as
   expect(after).toContain('NVIDIA today announced');
   expect(after).not.toBe(before);
   expect(mock.requests).toBeGreaterThan(0);
+});
+
+test('悬浮钮默认右侧居中；拖动后贴到最近的边缘并记住位置', async ({ context, sw }) => {
+  const page = await openArticle(context);
+  const wrap = page.locator('#bt-widget-host .w');
+  await expect(wrap).toHaveAttribute('data-pos', 'right-middle');
+  const size = page.viewportSize()!;
+  const box = (await page.locator(ball).boundingBox())!;
+  expect(Math.abs(box.y + box.height / 2 - size.height / 2)).toBeLessThan(4);
+
+  await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
+  await page.mouse.down();
+  await page.mouse.move(200, 120, { steps: 8 });
+  await page.mouse.up();
+  await expect(wrap).toHaveAttribute('data-pos', 'custom');
+  await expect
+    .poll(async () =>
+      sw.evaluate(async () => {
+        const got = await chrome.storage.local.get('settings');
+        return (got.settings as { widgetCustom?: unknown } | undefined)?.widgetCustom ?? null;
+      }),
+    )
+    .toEqual({ side: 'left', top: 100 });
+  // 拖动结束时松手触发的 click 不应该开始翻译
+  await expect(page.locator('.bt-trans')).toHaveCount(0);
+
+  await page.reload();
+  await page.waitForSelector('#bt-widget-host', { state: 'attached' });
+  await expect(page.locator('#bt-widget-host .w')).toHaveAttribute('data-pos', 'custom');
+  const box2 = (await page.locator(ball).boundingBox())!;
+  expect(box2.x).toBeLessThan(40);
+});
+
+test('辅助区域从简：导航与表格行内贴旁边、无框、无深读按钮', async ({ context }) => {
+  const page = await openArticle(context);
+  await page.locator(ball).click();
+  const nav = page.locator('nav + .bt-trans');
+  await expect(nav).toHaveClass(/bt-aux/);
+  await expect(nav).toContainText('首页 / 新闻中心');
+  await expect(nav.locator('.bt-deep-chip')).toHaveCount(0);
+  await expect(page.locator('td > .bt-trans.bt-aux')).toHaveCount(2);
+  await expect(page.locator('td > .bt-trans .bt-deep-chip')).toHaveCount(0);
+  await expect(page.locator('h1 + .bt-trans .bt-deep-chip')).toHaveCount(1);
+  const style = await nav.evaluate((el) => {
+    const cs = getComputedStyle(el);
+    return { display: cs.display, border: cs.borderTopWidth, fontSize: parseFloat(cs.fontSize) };
+  });
+  const hostSize = await page.locator('nav').evaluate((el) => parseFloat(getComputedStyle(el).fontSize));
+  expect(style.display).toBe('inline');
+  expect(style.border).toBe('0px');
+  expect(style.fontSize).toBeLessThan(hostSize);
+});
+
+async function selectInTranslation(page: Page): Promise<void> {
+  await page.locator('h1 + .bt-trans').scrollIntoViewIfNeeded();
+  await page.waitForTimeout(400);
+  await page.evaluate(() => {
+    const content = document.querySelector('h1 + .bt-trans .bt-content')!;
+    const range = document.createRange();
+    range.selectNodeContents(content);
+    const sel = window.getSelection()!;
+    sel.removeAllRanges();
+    sel.addRange(range);
+    content.dispatchEvent(new MouseEvent('mouseup', { bubbles: true }));
+  });
+}
+
+test('划译文触发追问：上下文带上对应原文', async ({ context }) => {
+  const page = await openArticle(context);
+  await page.locator(ball).click();
+  await expect(page.locator('h1 + .bt-trans .bt-content')).toContainText('NVIDIA 宣布');
+  await selectInTranslation(page);
+  await page.locator('#bt-select-host button', { hasText: '追问' }).click();
+  await expect(page.locator('#bt-drawer-host .panel.open')).toBeVisible();
+  await expect(page.locator('#bt-drawer-host .quote')).toContainText('选中的译文：NVIDIA 宣布');
+  await expect(page.locator('#bt-drawer-host .quote')).toContainText('对应原文：NVIDIA Announces Expanded');
+});
+
+test('划译文触发深读：等同点该块的「深读」', async ({ context }) => {
+  const page = await openArticle(context);
+  await page.locator(ball).click();
+  await expect(page.locator('h1 + .bt-trans .bt-content')).toContainText('NVIDIA 宣布');
+  await selectInTranslation(page);
+  await page.locator('#bt-select-host button', { hasText: '深读' }).click();
+  await expect(page.locator('.bt-deep-card[data-bt-state="done"]')).toContainText('这是一段测试结论');
 });
 
 test('再点一次恢复原文，页面与翻译前完全一致', async ({ context }) => {
@@ -212,5 +298,5 @@ test('截图：浅色与深色整页、悬浮窗展开态', async ({ context }) 
   await page.locator(ball).hover();
   await page.waitForTimeout(400);
   const size = page.viewportSize() ?? { width: 1280, height: 720 };
-  await page.screenshot({ path: 'shots/widget.png', clip: { x: size.width - 300, y: size.height - 300, width: 300, height: 300 } });
+  await page.screenshot({ path: 'shots/widget.png', clip: { x: size.width - 300, y: Math.max(0, size.height / 2 - 150), width: 300, height: 300 } });
 });

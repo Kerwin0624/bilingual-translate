@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { extractUnits, nearestBlockAncestor, splitLongSegment } from '../src/content/extract.ts';
+import { extractUnits, isAuxUnit, nearestBlockAncestor, splitLongSegment } from '../src/content/extract.ts';
 import { createDom } from './helpers.ts';
 
 test('抽取段落、标题、列表项并标注类型', () => {
@@ -94,6 +94,21 @@ test('ignoreMarks 再扫描：复用已有 btx-wrap，不再嵌套新的', () =>
   const again = extractUnits(document.body, { ignoreMarks: true });
   assert.equal(document.querySelectorAll('.btx-wrap').length, 1);
   assert.deepEqual(again.units.map((u) => u.segments[0]).sort(), ['Body text', 'Intro text']);
+});
+
+test('辅助区域判定：导航 / 侧栏 / 表头从简，正文与标题保持完整', () => {
+  const { document } = createDom(
+    '<nav><p>Nav link text</p></nav><aside>Side note text</aside><h2>Section title</h2>' +
+      '<p>Body text</p><table><tr><th>Header cell</th></tr></table>',
+  );
+  const { units } = extractUnits(document.body);
+  assert.deepEqual(units.map((u) => [u.kind, isAuxUnit(u)]), [
+    ['paragraph', true],
+    ['other', true],
+    ['heading', false],
+    ['paragraph', false],
+    ['cell', true],
+  ]);
 });
 
 test('nearestBlockAncestor：向上找到最近的块级祖先', () => {

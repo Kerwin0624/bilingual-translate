@@ -64,6 +64,7 @@ export async function getPublicSettings(): Promise<PublicSettings> {
     activeProfile: { label: profile.label, protocol: profile.protocol, model: profile.model },
     features: settings.features,
     hasTavilyKey: settings.tavilyKey.trim().length > 0,
+    widgetCustom: settings.widgetCustom ?? null,
   };
 }
 

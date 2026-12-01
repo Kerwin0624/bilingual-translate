@@ -11,6 +11,15 @@ export interface Unit {
   fontSize: number;
 }
 
+const AUX_CONTAINERS = 'nav, aside, header, footer, [role="navigation"], [role="complementary"], [role="banner"], [role="contentinfo"]';
+const PRIMARY_KINDS = new Set<UnitKind>(['heading', 'paragraph', 'list-item', 'quote', 'caption']);
+
+/** 辅助区域（导航 / 侧栏 / 表头 / 按钮等）：译文从简，不加框、不给深读入口。 */
+export function isAuxUnit(unit: Unit): boolean {
+  if (!PRIMARY_KINDS.has(unit.kind)) return true;
+  return Boolean(unit.el.closest(AUX_CONTAINERS));
+}
+
 export interface ExtractResult {
   units: Unit[];
   truncated: boolean;

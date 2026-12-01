@@ -26,6 +26,11 @@ export interface ActiveProfileInfo {
   model: string;
 }
 
+export interface WidgetPos {
+  side: 'left' | 'right';
+  top: number;
+}
+
 export interface ModelList {
   syncedAt: string;
   baseUrl: string;
@@ -42,6 +47,7 @@ export interface PublicSettings {
   activeProfile: ActiveProfileInfo | null;
   features: Record<FeatureKey, FeatureModel>;
   hasTavilyKey: boolean;
+  widgetCustom: WidgetPos | null;
 }
 
 export interface Settings extends PublicSettings {

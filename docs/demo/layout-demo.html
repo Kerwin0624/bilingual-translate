@@ -1,0 +1,255 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>布局与触发 · 交互 Demo</title>
+<style>
+  :root { --fg:#1f2329; --muted:#6b7280; --line:#e3e6ea; --border:#c9ced4; --accent:#3b6fd4; }
+  * { box-sizing:border-box; }
+  body { margin:0; background:#fff; color:var(--fg); font:16px/1.6 -apple-system, BlinkMacSystemFont, "PingFang SC", "Microsoft YaHei", "Noto Sans CJK SC", sans-serif; }
+  .demo-bar { position:sticky; top:0; z-index:60; background:#11161d; color:#e8ecf1; font-size:13px; padding:8px 16px; display:flex; gap:14px; flex-wrap:wrap; }
+  .top { background:#000; color:#fff; padding:10px 24px; display:flex; gap:26px; align-items:center; flex-wrap:wrap; font-size:14px; }
+  .top .logo { font-weight:800; letter-spacing:.04em; }
+  .sub { background:#111; color:#fff; padding:12px 24px; display:flex; gap:28px; align-items:center; }
+  .sub .big { font-size:22px; font-weight:800; }
+  .sub .share { margin-left:auto; color:#76b900; }
+  .layout { display:grid; grid-template-columns:minmax(0,1fr) 320px; gap:40px; max-width:1180px; margin:0 auto; padding:28px 24px 160px; }
+  h1 { font-size:34px; line-height:1.25; margin:0 0 10px; }
+  h2 { font-size:22px; margin:30px 0 8px; }
+  p { margin:0 0 8px; }
+  aside h3 { font-size:22px; margin:26px 0 10px; }
+  aside p { color:#3b4149; }
+  table { border-collapse:collapse; margin:14px 0; font-size:15px; }
+  th, td { border:1px solid #ddd; padding:6px 10px; text-align:left; }
+
+  /* 正文 / 标题：维持现状（虚线框 + 深读） */
+  .bt-trans { position:relative; display:block; margin:6px 0 14px; padding:6px 10px; border:1px dashed var(--border); font-size:15px; line-height:1.7; white-space:pre-line; }
+  .bt-trans[data-bt-state="pending"] { border-style:dotted; color:#8a9099; }
+  .bt-deep-chip { position:absolute; top:-11px; right:8px; opacity:.55; border:1px solid var(--line); background:#fff; color:var(--accent); font-size:11px; font-weight:600; padding:4px 8px; border-radius:999px; cursor:pointer; }
+  .bt-trans:hover .bt-deep-chip { opacity:1; }
+
+  /* 辅助区域（导航 / 侧栏 / 表头 / 按钮）：从简，贴在旁边，字号更小 */
+  .bt-aux { display:inline; margin-left:6px; color:#4b5563; font-size:.82em; line-height:1.4; white-space:normal; }
+  .bt-aux[data-bt-state="pending"] { color:#a3a9b3; }
+
+  .pop { position:fixed; z-index:70; display:none; background:#1b1f26; border-radius:10px; padding:4px; box-shadow:0 8px 24px rgba(0,0,0,.22); }
+  .pop button { border:0; background:transparent; color:#fff; font-size:13px; padding:7px 12px; border-radius:7px; cursor:pointer; }
+  .pop button:hover { background:rgba(255,255,255,.14); }
+  .pop .sep { display:inline-block; width:1px; height:16px; background:rgba(255,255,255,.2); vertical-align:middle; margin:0 2px; }
+  .toast { position:fixed; left:50%; bottom:28px; transform:translateX(-50%); background:#1b1f26; color:#fff; padding:8px 14px; border-radius:10px; font-size:13px; display:none; z-index:80; }
+
+  .widget { position:fixed; right:0; top:50%; transform:translateY(-50%); z-index:75; display:flex; flex-direction:row-reverse; align-items:center; gap:10px; }
+  .ball { position:relative; width:40px; height:40px; border-radius:50%; border:1px solid rgba(0,0,0,.08); background:rgba(255,255,255,.92); box-shadow:0 6px 20px rgba(0,0,0,.18); display:grid; place-items:center; cursor:grab; opacity:.7; transition:opacity .15s, transform .15s; user-select:none; touch-action:none; }
+  .ball:hover { opacity:1; transform:scale(1.08); }
+  .ball.dragging { cursor:grabbing; opacity:1; }
+  .ball img { width:26px; height:26px; pointer-events:none; }
+  .ring { position:absolute; inset:0; transform:rotate(-90deg); }
+  .ring circle { fill:none; stroke-width:2.5; }
+  .ring .track { stroke:rgba(59,111,212,.14); }
+  .ring .prog { stroke:var(--accent); stroke-linecap:round; }
+  .count { position:absolute; font-size:9px; font-weight:700; color:#1f2329; display:none; }
+  .widget.busy .count { display:block; }
+  .widget.busy img { opacity:.35; }
+  .card { width:200px; padding:12px; border-radius:14px; background:rgba(27,31,38,.94); color:#f2f4f7; border:1px solid rgba(255,255,255,.1); box-shadow:0 10px 30px rgba(0,0,0,.24); display:none; flex-direction:column; gap:8px; font-size:13px; }
+  .widget:hover .card { display:flex; }
+  .card .btn { background:var(--accent); color:#fff; border:0; border-radius:10px; height:34px; font-weight:600; cursor:pointer; }
+  .card .item { opacity:.9; }
+  .hint { position:fixed; right:64px; top:calc(50% - 60px); font-size:12px; color:var(--muted); background:#fffbe6; border:1px solid #f2e3a1; padding:6px 10px; border-radius:8px; z-index:74; }
+</style>
+</head>
+<body>
+<div class="demo-bar"><b>交互 Demo</b><span>静态页面，不调用接口。</span><span>点悬浮钮：先翻当前屏，再在后台按顺序翻完后面。</span><span>划原文或译文都会浮出工具条。</span><span>悬浮钮可拖动。</span></div>
+
+<div class="top">
+  <span class="logo">NVIDIA</span>
+  <span class="aux">Exec Bios</span><span class="aux">NVIDIA Blog</span><span class="aux">Podcast</span><span class="aux">Media Assets</span><span class="aux">In the News</span><span class="aux">Press Contacts</span><span class="aux">Online Press Kits</span>
+</div>
+<div class="sub">
+  <span class="big aux">Newsroom</span>
+  <span class="aux">Press Release</span>
+  <span class="share aux">SHARE</span>
+</div>
+
+<div class="layout">
+  <main>
+    <h1 data-kind="primary">NVIDIA Announces Expanded National Security and Export Controls Compliance Programs</h1>
+    <p data-kind="primary">NVIDIA today announced an expansion of its national security and export control compliance programs to strengthen oversight of how its technology is sold, deployed and accessed worldwide.</p>
+    <h2 data-kind="primary">Supporting America First-and-Best Supply</h2>
+    <p data-kind="primary">NVIDIA has always supported first and best access to leading U.S. chips for customers in the U.S. and allied countries.</p>
+    <table>
+      <tr><th class="aux">Program</th><th class="aux">Scope</th></tr>
+      <tr><td class="aux">Compliance</td><td class="aux">Worldwide</td></tr>
+    </table>
+    <p data-kind="primary">These new programs will enhance NVIDIA's end-to-end compliance programs, training and operations.</p>
+    <p data-kind="primary" style="margin-top:900px">This paragraph is far below the fold: it gets translated in the background right after the first screen, so by the time you scroll here it is already done.</p>
+  </main>
+  <aside>
+    <h3 class="aux">Media Contacts</h3>
+    <p class="aux">Corporate Communications</p>
+    <p class="aux">press@nvidia.com</p>
+    <h3 class="aux">Downloads</h3>
+    <p class="aux">Download Press Release</p>
+    <h3 class="aux">More News</h3>
+    <p class="aux">NVIDIA and Partners Power Israel's AI Infrastructure Buildout</p>
+  </aside>
+</div>
+
+<div class="pop" id="pop"><button data-act="ask">追问</button><span class="sep"></span><button data-act="deep">深读</button></div>
+<div class="toast" id="toast"></div>
+<div class="hint" id="hint">可拖动悬浮钮到任意位置</div>
+
+<div class="widget" id="widget">
+  <div class="card"><button class="btn" id="toggle">翻译本页</button><div class="item">双语 / 仅译文</div><div class="item">总是翻译此网站</div><div class="item">设置…</div></div>
+  <div class="ball" id="ball" title="拖动可调整位置">
+    <svg class="ring" viewBox="0 0 40 40"><circle class="track" cx="20" cy="20" r="17"/><circle class="prog" id="prog" cx="20" cy="20" r="17"/></svg>
+    <img src="../icon-preview.png" alt="" onerror="this.style.display='none'" />
+    <span class="count" id="count"></span>
+  </div>
+</div>
+
+<script>
+const DICT = {
+  'Exec Bios': '高管简介', 'NVIDIA Blog': 'NVIDIA 博客', 'Podcast': '播客', 'Media Assets': '媒体资源', 'In the News': '新闻报道', 'Press Contacts': '媒体联系人', 'Online Press Kits': '在线新闻资料包',
+  'Newsroom': '新闻中心', 'Press Release': '新闻稿', 'SHARE': '分享',
+  'Media Contacts': '媒体联系人', 'Corporate Communications': '企业传播', 'press@nvidia.com': 'press@nvidia.com', 'Downloads': '下载', 'Download Press Release': '下载新闻稿', 'More News': '更多新闻',
+  'NVIDIA and Partners Power Israel\'s AI Infrastructure Buildout': 'NVIDIA 及合作伙伴助力以色列构建人工智能基础设施',
+  'Program': '项目', 'Scope': '范围', 'Compliance': '合规', 'Worldwide': '全球',
+};
+const zh = (t) => DICT[t] ?? ('【译】' + t);
+
+const units = Array.from(document.querySelectorAll('[data-kind="primary"], .aux')).map((el, i) => ({
+  el, i, text: el.textContent.trim(), primary: el.getAttribute('data-kind') === 'primary',
+}));
+
+const widget = document.getElementById('widget');
+const ball = document.getElementById('ball');
+const prog = document.getElementById('prog');
+const C = 2 * Math.PI * 17;
+prog.style.strokeDasharray = String(C);
+
+let translated = false;
+let done = 0;
+const total = units.length;
+
+function setProgress() {
+  document.getElementById('count').textContent = done + '/' + total;
+  prog.style.strokeDashoffset = String(C * (1 - done / total));
+}
+
+function addPlaceholder(u) {
+  const box = document.createElement(u.primary ? 'div' : 'span');
+  box.className = u.primary ? 'bt-trans' : 'bt-aux';
+  box.dataset.btFor = String(u.i);
+  box.dataset.btState = 'pending';
+  box.textContent = '翻译中…';
+  if (u.primary) {
+    const chip = document.createElement('button');
+    chip.className = 'bt-deep-chip';
+    chip.textContent = '深读';
+    box.appendChild(chip);
+    u.el.insertAdjacentElement('afterend', box);
+  } else {
+    u.el.appendChild(box);
+  }
+  u.box = box;
+}
+
+function finish(u) {
+  u.box.dataset.btState = 'done';
+  if (u.primary) {
+    const chip = u.box.querySelector('.bt-deep-chip');
+    u.box.textContent = zh(u.text);
+    if (chip) u.box.appendChild(chip);
+  } else {
+    u.box.textContent = zh(u.text);
+  }
+  done++;
+  setProgress();
+}
+
+function inView(u) {
+  const r = u.el.getBoundingClientRect();
+  return r.top < window.innerHeight && r.bottom > 0;
+}
+
+function start() {
+  if (translated) { location.reload(); return; }
+  translated = true;
+  widget.classList.add('busy');
+  document.getElementById('toggle').textContent = '显示原文';
+  const first = units.filter(inView);
+  const rest = units.filter((u) => !inView(u));
+  let t = 0;
+  for (const u of first) { addPlaceholder(u); setTimeout(() => finish(u), 300 + t * 120); t++; }
+  // 后台按文档顺序把后面的翻完（不等滚动）
+  const wave = 3;
+  for (let i = 0; i < rest.length; i += wave) {
+    const chunk = rest.slice(i, i + wave);
+    setTimeout(() => {
+      chunk.forEach((u) => addPlaceholder(u));
+      chunk.forEach((u, k) => setTimeout(() => finish(u), 250 + k * 120));
+    }, 900 + t * 120 + i * 500);
+  }
+}
+document.getElementById('toggle').addEventListener('click', start);
+ball.addEventListener('click', (e) => { if (!ball.dataset.moved) start(); });
+
+// 拖动：松手后贴到最近的左右边
+let drag = null;
+ball.addEventListener('pointerdown', (e) => {
+  drag = { x: e.clientX, y: e.clientY, moved: false };
+  ball.setPointerCapture(e.pointerId);
+  ball.classList.add('dragging');
+  widget.style.transform = 'none';
+  widget.style.right = 'auto';
+  widget.style.left = widget.getBoundingClientRect().left + 'px';
+  widget.style.top = widget.getBoundingClientRect().top + 'px';
+});
+ball.addEventListener('pointermove', (e) => {
+  if (!drag) return;
+  if (Math.abs(e.clientX - drag.x) + Math.abs(e.clientY - drag.y) > 3) drag.moved = true;
+  widget.style.left = e.clientX - 20 + 'px';
+  widget.style.top = e.clientY - 20 + 'px';
+});
+ball.addEventListener('pointerup', (e) => {
+  if (!drag) return;
+  ball.classList.remove('dragging');
+  const left = e.clientX < window.innerWidth / 2;
+  widget.style.left = left ? '0px' : 'auto';
+  widget.style.right = left ? 'auto' : '0px';
+  widget.style.flexDirection = left ? 'row' : 'row-reverse';
+  ball.dataset.moved = drag.moved ? '1' : '';
+  setTimeout(() => { ball.dataset.moved = ''; }, 50);
+  drag = null;
+  document.getElementById('hint').style.display = 'none';
+});
+
+// 划词：原文与译文都能触发
+const pop = document.getElementById('pop');
+document.addEventListener('mouseup', (e) => {
+  if (e.target.closest && e.target.closest('#pop, #widget')) return;
+  const sel = window.getSelection();
+  const text = sel ? sel.toString().trim() : '';
+  if (text.length < 2 || !sel.rangeCount) { pop.style.display = 'none'; return; }
+  const inTrans = !!sel.anchorNode.parentElement.closest('.bt-trans, .bt-aux');
+  const r = sel.getRangeAt(0).getBoundingClientRect();
+  pop.style.display = 'block';
+  pop.style.left = Math.max(8, Math.min(window.innerWidth - 150, r.left)) + 'px';
+  pop.style.top = (r.bottom + 8 > window.innerHeight ? r.top - 40 : r.bottom + 8) + 'px';
+  pop.dataset.inTrans = inTrans ? '1' : '';
+});
+pop.addEventListener('click', (e) => {
+  const act = e.target.dataset.act;
+  if (!act) return;
+  pop.style.display = 'none';
+  const toast = document.getElementById('toast');
+  toast.textContent = act === 'ask'
+    ? (pop.dataset.inTrans === '1' ? '追问：上下文 = 选中的译文 + 对应原文 + 页面标题/网址' : '追问：上下文 = 选中的原文 + 页面标题/网址')
+    : '深读：对选区所在段落生成结构化卡片';
+  toast.style.display = 'block';
+  setTimeout(() => { toast.style.display = 'none'; }, 2200);
+});
+</script>
+</body>
+</html>

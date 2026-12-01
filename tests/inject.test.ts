@@ -132,6 +132,32 @@ test('grid 容器的子项：译文放进子项内部', () => {
   assert.equal(document.querySelectorAll('.grid > div').length, 1);
 });
 
+test('辅助单元：行内贴旁边、无深读按钮；正文仍有深读按钮', () => {
+  const { document } = createDom('<nav>Home / Newsroom</nav><p>Hello world.</p>');
+  const injector = new Injector(document);
+  const { units } = extractUnits(document.body);
+  for (const u of units) injector.addPlaceholder(u);
+  const aux = document.querySelector('nav + .bt-trans')!;
+  assert.equal(aux.classList.contains('bt-aux'), true);
+  assert.equal(aux.getAttribute('data-bt-style'), 'aux');
+  assert.equal(aux.querySelector('.bt-deep-chip'), null);
+  const main = document.querySelector('p + .bt-trans')!;
+  assert.equal(main.classList.contains('bt-aux'), false);
+  assert.ok(main.querySelector('.bt-deep-chip'));
+});
+
+test('辅助单元在 td 里仍然用 child 模式，恢复后一致', () => {
+  const { document } = createDom('<table><tr><td>Cell text</td></tr></table>');
+  const before = document.body.innerHTML;
+  const injector = new Injector(document);
+  const { units } = extractUnits(document.body);
+  injector.addPlaceholder(units[0]!);
+  assert.equal(document.querySelector('td > .bt-trans.bt-aux') !== null, true);
+  assert.equal(document.querySelectorAll('tr > .bt-trans').length, 0);
+  injector.removeAll();
+  assert.equal(document.body.innerHTML, before);
+});
+
 test('重复 addPlaceholder 不重复插入', () => {
   const { document } = createDom('<p>Hello world.</p>');
   const injector = new Injector(document);

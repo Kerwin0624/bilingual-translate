@@ -72,6 +72,7 @@ type Message =
   | { type: 'clear-cache' }
   | { type: 'open-options' }
   | { type: 'set-display-mode'; mode: DisplayMode }
+  | { type: 'set-widget-pos'; pos: { side: 'left' | 'right'; top: number } | null }
   | { type: 'set-feature-web'; feature: 'ask' | 'deep'; on: boolean }
   | { type: 'set-always-translate'; host: string; on: boolean };
 
@@ -115,6 +116,9 @@ async function handle(msg: Message): Promise<unknown> {
       return { ok: true };
     case 'set-display-mode':
       await saveSettings({ displayMode: msg.mode });
+      return { ok: true };
+    case 'set-widget-pos':
+      await saveSettings({ widgetCustom: msg.pos });
       return { ok: true };
     case 'set-feature-web': {
       const settings = await getSettings();

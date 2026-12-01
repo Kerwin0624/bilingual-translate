@@ -1,4 +1,4 @@
-import type { DisplayMode, WidgetPosition } from '../shared/types.ts';
+import type { DisplayMode, WidgetPosition, WidgetPos } from '../shared/types.ts';
 import { detectTheme } from './theme.ts';
 
 export type WidgetStatus = 'idle' | 'translating' | 'done' | 'error';
@@ -12,6 +12,7 @@ export interface WidgetState {
   position: WidgetPosition;
   message: string;
   hidden: boolean;
+  custom: WidgetPos | null;
 }
 
 export interface WidgetCallbacks {
@@ -19,6 +20,7 @@ export interface WidgetCallbacks {
   onModeChange(mode: DisplayMode): void;
   onAlwaysTranslateChange(on: boolean): void;
   onOpenSettings(): void;
+  onPositionChange?(pos: WidgetPos): void;
 }
 
 const SVG_NS = 'http://www.w3.org/2000/svg';
@@ -35,7 +37,12 @@ const CSS = `
   color: #f2f4f7; pointer-events: none;
 }
 .w[data-pos="bottom-left"] { right: auto; left: 20px; align-items: flex-start; }
-.w[data-pos="right-middle"] { bottom: auto; top: 50%; transform: translateY(-50%); flex-direction: row-reverse; }
+.w[data-pos="right-middle"] { bottom: auto; top: 50%; transform: translateY(-50%); flex-direction: row; align-items: center; }
+.w[data-pos="custom"] { bottom: auto; flex-direction: row; align-items: center; }
+/* 圆钮与卡片之间的空隙也要能悬停：否则鼠标一过缝隙卡片就收起，点不到里面的按钮 */
+.w::before { content: ""; position: absolute; pointer-events: auto; left: 0; right: 0; bottom: 0; height: 50px; }
+.w[data-pos="right-middle"]::before, .w[data-pos="custom"]::before { bottom: auto; top: 50%; height: 52px; margin-top: -26px; left: auto; right: 0; width: 50px; }
+.w[data-pos="custom"][data-side="left"]::before { right: auto; left: 0; }
 .ball {
   pointer-events: auto; position: relative; width: ${SIZE}px; height: ${SIZE}px; border-radius: 50%; padding: 0;
   border: 1px solid rgba(0, 0, 0, .08); background: rgba(255, 255, 255, .9);
@@ -92,9 +99,10 @@ export class Widget {
     total: 0,
     mode: 'bilingual',
     alwaysTranslate: false,
-    position: 'bottom-right',
+    position: 'right-middle',
     message: '',
     hidden: false,
+    custom: null,
   };
   private doc: Document;
   private cb: WidgetCallbacks;
@@ -106,6 +114,7 @@ export class Widget {
   private segButtons: HTMLButtonElement[] = [];
   private always: HTMLInputElement;
   private msg: HTMLSpanElement;
+  private liftBottom = '';
 
   constructor(doc: Document, cb: WidgetCallbacks) {
     this.doc = doc;
@@ -162,7 +171,19 @@ export class Widget {
     this.ball = doc.createElement('button');
     this.ball.className = 'ball';
     this.ball.type = 'button';
-    this.ball.addEventListener('click', () => this.cb.onToggle());
+    let justDragged = false;
+    this.ball.addEventListener('click', () => {
+      if (justDragged) return;
+      this.cb.onToggle();
+    });
+    this.attachDrag((pos) => {
+      justDragged = true;
+      setTimeout(() => {
+        justDragged = false;
+      }, 60);
+      this.update({ custom: pos });
+      this.cb.onPositionChange?.(pos);
+    });
 
     const ring = doc.createElementNS(SVG_NS, 'svg');
     ring.setAttribute('class', 'ring');
@@ -197,7 +218,7 @@ export class Widget {
     root.appendChild(this.wrap);
     doc.documentElement.appendChild(this.host);
     this.wrap.dataset.theme = detectTheme(doc.body);
-    this.avoidOverlap();
+    this.liftBottom = this.measureLift();
     this.render();
   }
 
@@ -210,10 +231,54 @@ export class Widget {
     this.host.remove();
   }
 
-  /** 右下角如果压着站点的固定按钮（客服、回到顶部等），把悬浮钮抬到它上方。 */
-  private avoidOverlap(): void {
+  /** 按住圆钮拖动；松手后贴到最近的左 / 右边缘并记住纵向位置。 */
+  private attachDrag(onDrop: (pos: WidgetPos) => void): void {
     const win = this.doc.defaultView;
-    if (!win || !this.doc.body || typeof this.doc.elementsFromPoint !== 'function') return;
+    if (!win) return;
+    let start: { x: number; y: number; left: number; top: number; moved: boolean } | null = null;
+    this.ball.addEventListener('pointerdown', (e) => {
+      // 先把容器钉在当前位置，再按指针位移整体平移：圆钮跟手，不会跳
+      const rect = this.wrap.getBoundingClientRect();
+      this.wrap.style.transform = 'none';
+      this.wrap.style.bottom = 'auto';
+      // right 必须一起清掉：left 和 right 同时存在时容器会被拉满宽，圆钮就贴不回左边
+      this.wrap.style.right = 'auto';
+      this.wrap.style.left = rect.left + 'px';
+      this.wrap.style.top = rect.top + 'px';
+      start = { x: e.clientX, y: e.clientY, left: rect.left, top: rect.top, moved: false };
+      try {
+        this.ball.setPointerCapture(e.pointerId);
+      } catch {
+        // 某些环境不支持指针捕获
+      }
+    });
+    this.ball.addEventListener('pointermove', (e) => {
+      if (!start) return;
+      const dx = e.clientX - start.x;
+      const dy = e.clientY - start.y;
+      if (Math.abs(dx) + Math.abs(dy) > 3) start.moved = true;
+      this.wrap.style.left = start.left + dx + 'px';
+      this.wrap.style.top = start.top + dy + 'px';
+    });
+    const end = () => {
+      if (!start) return;
+      const moved = start.moved;
+      start = null;
+      const rect = this.ball.getBoundingClientRect();
+      const side: 'left' | 'right' = rect.left + rect.width / 2 < win.innerWidth / 2 ? 'left' : 'right';
+      // 悬停时圆钮会放大一点，按未放大的尺寸折算，松手后位置不会跳
+      const top = Math.max(8, Math.min(win.innerHeight - SIZE - 8, Math.round(rect.top + (rect.height - SIZE) / 2)));
+      this.update({ custom: { side, top } });
+      if (moved) onDrop({ side, top });
+    };
+    this.ball.addEventListener('pointerup', end);
+    this.ball.addEventListener('pointercancel', end);
+  }
+
+  /** 右下角如果压着站点的固定按钮（客服、回到顶部等），返回需要抬高的高度。 */
+  private measureLift(): string {
+    const win = this.doc.defaultView;
+    if (!win || !this.doc.body || typeof this.doc.elementsFromPoint !== 'function') return '';
     const x = win.innerWidth - 20 - SIZE / 2;
     const y = win.innerHeight - 24 - SIZE / 2;
     for (const el of this.doc.elementsFromPoint(x, y)) {
@@ -221,9 +286,9 @@ export class Widget {
       if (win.getComputedStyle(el).position !== 'fixed') continue;
       const rect = el.getBoundingClientRect();
       if (rect.height <= 0 || rect.height > 400) continue;
-      this.wrap.style.bottom = `${Math.round(win.innerHeight - rect.top + 12)}px`;
-      return;
+      return `${Math.round(win.innerHeight - rect.top + 12)}px`;
     }
+    return '';
   }
 
   private render(): void {
@@ -231,7 +296,26 @@ export class Widget {
     const translated = s.status === 'translating' || s.status === 'done';
     this.wrap.dataset.status = s.status;
     this.wrap.dataset.hidden = String(s.hidden);
-    this.wrap.dataset.pos = s.position;
+    this.wrap.dataset.pos = s.custom ? 'custom' : s.position;
+    this.wrap.dataset.side = s.custom ? s.custom.side : '';
+    if (s.custom) {
+      // 容器里卡片比圆钮高：把容器上移半个高差，圆钮顶端正好落在记下的位置上
+      const lift = ((this.wrap.offsetHeight || SIZE) - SIZE) / 2;
+      this.wrap.style.top = s.custom.top - lift + 'px';
+      this.wrap.style.bottom = 'auto';
+      this.wrap.style.transform = 'none';
+      this.wrap.style.left = s.custom.side === 'left' ? '8px' : 'auto';
+      this.wrap.style.right = s.custom.side === 'right' ? '8px' : 'auto';
+      // 卡片在 DOM 里排在圆钮前面：靠右时正序（卡片在左），靠左时反序（卡片在右）
+      this.wrap.style.flexDirection = s.custom.side === 'left' ? 'row-reverse' : 'row';
+    } else {
+      this.wrap.style.top = '';
+      this.wrap.style.bottom = s.position === 'bottom-right' ? this.liftBottom : '';
+      this.wrap.style.transform = '';
+      this.wrap.style.left = '';
+      this.wrap.style.right = '';
+      this.wrap.style.flexDirection = '';
+    }
     this.primary.textContent = translated ? '显示原文' : '翻译本页';
     this.ball.setAttribute('aria-label', translated ? '显示原文' : '翻译本页');
     this.count.textContent = `${s.done}/${s.total}`;

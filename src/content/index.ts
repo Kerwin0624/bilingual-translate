@@ -1,5 +1,5 @@
 import { DEFAULT_FEATURES } from '../shared/constants.ts';
-import type { AskResponse, DisplayMode, FeatureKey, FeatureModel, PublicSettings, TranslateItem, TranslateResponse } from '../shared/types.ts';
+import type { AskResponse, DisplayMode, FeatureKey, FeatureModel, PublicSettings, TranslateItem, TranslateResponse, WidgetPos } from '../shared/types.ts';
 import { renderDeepCard, renderDeepError, renderDeepLoading } from './deepcard.ts';
 import { Drawer } from './drawer.ts';
 import { SelectionPopover } from './select.ts';
@@ -15,16 +15,16 @@ const DEFAULT_PUBLIC: PublicSettings = {
   displayMode: 'bilingual',
   alwaysTranslateHosts: [],
   disabledHosts: [],
-  widgetPosition: 'bottom-right',
+  widgetPosition: 'right-middle',
   concurrency: 8,
   hasApiKey: false,
   activeProfile: null,
   features: DEFAULT_FEATURES,
   hasTavilyKey: false,
+  widgetCustom: null,
 };
 
-const VISIBLE_MARGIN = '400px 0px';
-const FLUSH_DELAY_MS = 120;
+const WAVE_SIZE = 40;
 
 class PageTranslator {
   private settings: PublicSettings = DEFAULT_PUBLIC;
@@ -35,14 +35,13 @@ class PageTranslator {
   private injector: Injector;
   private widget: Widget | null = null;
   private domObserver: DomObserver | null = null;
-  private io: IntersectionObserver | null = null;
   private units = new Map<string, Unit>();
   private byEl = new Map<Element, Unit>();
   private order = new Map<string, number>();
   private queued = new Set<string>();
   private doneIds = new Set<string>();
-  private pending: Unit[] = [];
-  private flushTimer: ReturnType<typeof setTimeout> | null = null;
+  private queue: Unit[] = [];
+  private pumpToken = 0;
   private nextId = 1;
   private url = location.href;
   private popover: SelectionPopover | null = null;
@@ -65,10 +64,11 @@ class PageTranslator {
       onModeChange: (mode) => void this.setMode(mode),
       onAlwaysTranslateChange: (on) => void this.setAlwaysTranslate(on),
       onOpenSettings: () => void this.send({ type: 'open-options' }),
+      onPositionChange: (pos) => void this.setWidgetPos(pos),
     });
     this.injector.applyDisplayMode(this.settings.displayMode);
     this.popover = new SelectionPopover(this.doc, {
-      onAsk: (text) => this.openAsk(this.pageContext(text)),
+      onAsk: (text, block, inTranslation) => this.askFromSelection(text, block, inTranslation),
       onDeep: (block) => this.openDeep(block),
     });
     this.drawer = new Drawer(this.doc, {
@@ -107,6 +107,9 @@ class PageTranslator {
       // 客户端渲染的页面此刻可能还是空壳：保持会话、继续观察，内容到达后再翻
       this.status = 'idle';
       this.message = '此页面暂时没有可翻译的外文内容';
+    } else {
+      this.enqueue(units);
+      void this.pump();
     }
     this.syncWidget();
   }
@@ -130,6 +133,11 @@ class PageTranslator {
     await this.send({ type: 'set-display-mode', mode });
   }
 
+  async setWidgetPos(pos: WidgetPos): Promise<void> {
+    this.settings.widgetCustom = pos;
+    await this.send({ type: 'set-widget-pos', pos });
+  }
+
   async setAlwaysTranslate(on: boolean): Promise<void> {
     const host = location.hostname;
     const set = new Set(this.settings.alwaysTranslateHosts);
@@ -141,19 +149,16 @@ class PageTranslator {
   }
 
   private reset(): void {
+    this.pumpToken++;
     this.domObserver?.disconnect();
     this.domObserver = null;
-    this.io?.disconnect();
-    this.io = null;
-    if (this.flushTimer) clearTimeout(this.flushTimer);
-    this.flushTimer = null;
     this.injector.removeAll();
     this.units.clear();
     this.byEl.clear();
     this.order.clear();
     this.queued.clear();
     this.doneIds.clear();
-    this.pending = [];
+    this.queue = [];
     this.active = false;
     this.message = '';
   }
@@ -165,70 +170,70 @@ class PageTranslator {
   }
 
   private startObservers(): void {
-    if (!this.domObserver) {
-      this.domObserver = createDomObserver(
-        this.doc.body,
-        {
-          onAdded: (nodes) => this.onNodesAdded(nodes),
-          onTextChanged: (node) => this.onTextChanged(node),
-          onAttributes: (el) => this.onAttributesChanged(el),
-        },
-        (node) => this.isOwnNode(node),
-      );
-    }
-    if (!this.io) {
-      const win = this.doc.defaultView;
-      if (win && 'IntersectionObserver' in win) {
-        this.io = new win.IntersectionObserver((entries) => this.onIntersect(entries), { rootMargin: VISIBLE_MARGIN });
-      }
-    }
-    if (this.io) {
-      for (const unit of this.units.values()) this.io.observe(unit.el);
-    } else {
-      for (const unit of this.units.values()) this.enqueue(unit);
-      this.scheduleFlush();
-    }
+    if (this.domObserver) return;
+    this.domObserver = createDomObserver(
+      this.doc.body,
+      {
+        onAdded: (nodes) => this.onNodesAdded(nodes),
+        onTextChanged: (node) => this.onTextChanged(node),
+        onAttributes: (el) => this.onAttributesChanged(el),
+      },
+      (node) => this.isOwnNode(node),
+    );
   }
 
-  private onIntersect(entries: IntersectionObserverEntry[]): void {
-    if (!this.active) return;
-    let added = false;
-    for (const entry of entries) {
-      if (!entry.isIntersecting) continue;
-      const unit = this.byEl.get(entry.target);
-      if (!unit) continue;
-      this.io?.unobserve(entry.target);
+  private enqueue(units: Unit[]): void {
+    for (const unit of units) {
       if (this.queued.has(unit.id)) continue;
-      this.enqueue(unit);
-      added = true;
+      this.queued.add(unit.id);
+      this.queue.push(unit);
     }
-    if (added) this.scheduleFlush();
   }
 
-  private enqueue(unit: Unit): void {
-    if (this.queued.has(unit.id)) return;
-    this.queued.add(unit.id);
-    this.pending.push(unit);
+  /** 单元是否落在当前视口里（第一波优先翻这些）。 */
+  private inViewport(unit: Unit): boolean {
+    const win = this.doc.defaultView;
+    if (!win) return false;
+    const rect = unit.el.getBoundingClientRect();
+    return rect.bottom > 0 && rect.top < win.innerHeight;
   }
 
-  private scheduleFlush(): void {
-    if (this.flushTimer) return;
-    this.flushTimer = setTimeout(() => {
-      this.flushTimer = null;
-      void this.flush();
-    }, FLUSH_DELAY_MS);
+  private takeWave(viewportOnly: boolean): Unit[] {
+    const wave: Unit[] = [];
+    const rest: Unit[] = [];
+    for (const unit of this.queue) {
+      if (wave.length < WAVE_SIZE && (!viewportOnly || this.inViewport(unit))) wave.push(unit);
+      else rest.push(unit);
+    }
+    this.queue = rest;
+    return wave;
   }
 
-  private async flush(): Promise<void> {
-    if (!this.pending.length) return;
+  /**
+   * 先翻当前视口，再按文档顺序在后台把剩下的翻完：
+   * 用户滚到下面时看到的已经是译文，而不是才开始请求。
+   */
+  private async pump(): Promise<void> {
+    const token = ++this.pumpToken;
     const epoch = this.epoch;
-    this.pruneDetached();
-    const units = this.pending.splice(0).sort((a, b) => (this.order.get(a.id) ?? 0) - (this.order.get(b.id) ?? 0));
-    for (const unit of units) this.injector.addPlaceholder(unit);
-    this.syncWidget();
-    await this.translateUnits(units, epoch);
-    if (epoch !== this.epoch) return;
-    if (this.active && this.doneIds.size === this.units.size) this.status = 'done';
+    let viewportOnly = true;
+    while (this.active && token === this.pumpToken && epoch === this.epoch) {
+      this.pruneDetached();
+      let units = this.takeWave(viewportOnly);
+      let skeleton = viewportOnly;
+      viewportOnly = false;
+      if (!units.length) {
+        units = this.takeWave(false);
+        skeleton = false;
+      }
+      if (!units.length) break;
+      // 第一波先放骨架，用户马上看到反馈；后台波次等结果回来再插入，避免把正在读的内容顶走
+      if (skeleton) for (const unit of units) this.injector.addPlaceholder(unit);
+      this.syncWidget();
+      await this.translateUnits(units, epoch);
+    }
+    if (token !== this.pumpToken || epoch !== this.epoch) return;
+    if (this.active && !this.queue.length && this.doneIds.size === this.units.size) this.status = 'done';
     this.syncWidget();
   }
 
@@ -241,7 +246,7 @@ class PageTranslator {
       this.queued.delete(id);
       this.doneIds.delete(id);
     }
-    this.pending = this.pending.filter((u) => u.el.isConnected);
+    this.queue = this.queue.filter((u) => u.el.isConnected);
   }
 
   private async translateUnits(units: Unit[], epoch = this.epoch): Promise<void> {
@@ -275,6 +280,7 @@ class PageTranslator {
     if (epoch !== this.epoch) return;
 
     for (const unit of units) {
+      this.injector.addPlaceholder(unit);
       const parts = collected.get(unit.id);
       if (fatals.length) {
         this.injector.setError(unit.id, `${fatals[0]} · 点击重试`);
@@ -360,18 +366,20 @@ class PageTranslator {
   }
 
   private addNewUnits(scanRoot: Element): boolean {
-    let added = false;
+    const fresh: Unit[] = [];
     const { units } = extractUnits(scanRoot, { idStart: this.nextId });
     for (const unit of units) {
       if (this.byEl.has(unit.el)) continue;
       this.units.set(unit.id, unit);
       this.byEl.set(unit.el, unit);
       this.order.set(unit.id, this.order.size);
-      this.io?.observe(unit.el);
-      added = true;
+      fresh.push(unit);
     }
     this.nextId += units.length;
-    return added;
+    if (!fresh.length) return false;
+    this.enqueue(fresh);
+    void this.pump();
+    return true;
   }
 
   private findOwner(el: Element | null): Unit | undefined {
@@ -449,9 +457,32 @@ class PageTranslator {
     }
   }
 
+  /** 译文块、译文里的选区、原文块都能定位到所属单元。 */
+  private unitOf(block: Element | null): Unit | undefined {
+    if (!block) return undefined;
+    const uid = (block.closest?.('.bt-trans[data-bt-for]') as HTMLElement | null)?.dataset.btFor;
+    if (uid) {
+      const hit = this.units.get(uid);
+      if (hit) return hit;
+    }
+    return [...this.units.values()].find((u) => u.el === block || u.el.contains(block));
+  }
+
+  private askFromSelection(text: string, block: Element | null, inTranslation: boolean): void {
+    if (!inTranslation) {
+      this.openAsk(this.pageContext(text));
+      return;
+    }
+    // 划的是译文：把对应原文一起带上，模型才答得准
+    const unit = this.unitOf(block);
+    const original = unit ? unit.segments.join('\n') : '';
+    const head = original && original !== text ? `选中的译文：${text}\n对应原文：${original}` : `选中的译文：${text}`;
+    this.openAsk(`${head}\n\n页面标题：${this.doc.title}\n网址：${location.href}`);
+  }
+
   private openDeep(block: Element | null): void {
     if (!block) return;
-    const unit = [...this.units.values()].find((u) => u.el === block || u.el.contains(block));
+    const unit = this.unitOf(block);
     const text = unit ? unit.segments.join('\n') : (block.textContent ?? '').trim();
     if (!text) return;
     const anchor = unit ? this.doc.querySelector('.bt-trans[data-bt-for="' + unit.id + '"]') ?? block : block;
@@ -524,6 +555,7 @@ class PageTranslator {
       alwaysTranslate: this.settings.alwaysTranslateHosts.includes(location.hostname),
       position: this.settings.widgetPosition,
       message: this.message,
+      custom: this.settings.widgetCustom ?? null,
     });
   }
 }

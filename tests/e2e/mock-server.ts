@@ -5,6 +5,8 @@ export interface MockServer {
   baseUrl: string;
   tavilyBaseUrl: string;
   readonly requests: number;
+  /** 每次翻译请求带上去的原文数组，按到达顺序记录。 */
+  readonly batches: string[][];
   setMode(mode: 'ok' | 'unauthorized'): void;
   close(): Promise<void>;
 }
@@ -31,7 +33,7 @@ const DICT: Record<string, string> = {
 const translate = (text: string): string => DICT[text] ?? '这是一段测试用的中文译文。';
 
 export async function startMockServer(): Promise<MockServer> {
-  const state = { requests: 0, mode: 'ok' as 'ok' | 'unauthorized' };
+  const state = { requests: 0, mode: 'ok' as 'ok' | 'unauthorized', batches: [] as string[][] };
   const server = http.createServer((req, res) => {
     const chunks: Buffer[] = [];
     req.on('data', (c: Buffer) => chunks.push(c));
@@ -64,7 +66,11 @@ export async function startMockServer(): Promise<MockServer> {
         else if (system.includes('解读成一个 JSON 对象')) {
           text = JSON.stringify({ one: '这是一段测试结论', terms: ['术语一：解释'], background: '测试背景', procurement: '测试启示', questions: ['追问一？', '追问二？'] });
         } else if (system.includes('网页阅读助手')) text = '这是测试回答 [1]';
-        else text = JSON.stringify((JSON.parse(userText) as string[]).map(translate));
+        else {
+          const items = JSON.parse(userText) as string[];
+          state.batches.push(items);
+          text = JSON.stringify(items.map(translate));
+        }
         const usage = anthropic ? { input_tokens: 10, output_tokens: 10 } : { prompt_tokens: 10, completion_tokens: 10 };
         res.end(
           JSON.stringify(
@@ -87,6 +93,9 @@ export async function startMockServer(): Promise<MockServer> {
     tavilyBaseUrl: base + '/tavily',
     get requests() {
       return state.requests;
+    },
+    get batches() {
+      return state.batches;
     },
     setMode(mode) {
       state.mode = mode;
