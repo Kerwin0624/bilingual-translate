@@ -1,13 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import {
-  buildRequestBody,
-  parseTranslations,
-  resetTranslatorState,
-  testConnection,
-  thinkingParams,
-  translateItems,
-} from '../src/background/translator.ts';
+import { buildRequestBody, parseTranslations, resetTranslatorState, testConnection, translateItems } from '../src/background/translator.ts';
 import { TranslationCache } from '../src/background/cache.ts';
 import { TaskQueue } from '../src/background/queue.ts';
 import { DEFAULT_SETTINGS, defaultProfile } from '../src/shared/constants.ts';
@@ -52,9 +45,14 @@ function makeQueue(): TaskQueue & { rateLimitCalls: number } {
   return queue;
 }
 
-function makeDeps(profile: Partial<ApiProfile>, fetchMock: FetchMock) {
+function makeDeps(profile: Partial<ApiProfile>, fetchMock: FetchMock, features?: Partial<Settings['features']>) {
   const p: ApiProfile = { ...defaultProfile(), apiKey: 'k', protocol: 'openai', baseUrl: 'https://api.minimaxi.com/v1', ...profile };
-  const settings: Settings = { ...DEFAULT_SETTINGS, profiles: [p], activeProfileId: p.id };
+  const settings: Settings = {
+    ...DEFAULT_SETTINGS,
+    profiles: [p],
+    activeProfileId: p.id,
+    features: { ...DEFAULT_SETTINGS.features, ...(features ?? {}) },
+  };
   return {
     fetch: ((url: string, init: RequestInit) => fetchMock(url, init)) as unknown as typeof fetch,
     getSettings: async (): Promise<Settings> => settings,
@@ -92,19 +90,9 @@ test('正常返回：按 id 对齐，二次调用命中缓存不再请求', asyn
   assert.equal(calls.length, 1);
 });
 
-test('思考参数只对 MiniMax M3 / M3.1 生效', () => {
-  resetTranslatorState();
-  assert.deepEqual(thinkingParams('MiniMax-M3.1-Flash', 'max'), { reasoning_effort: 'max' });
-  assert.deepEqual(thinkingParams('MiniMax-M3.1-Flash', 'low'), { reasoning_effort: 'low' });
-  assert.deepEqual(thinkingParams('MiniMax-M3', 'off'), { thinking: { type: 'disabled' } });
-  assert.deepEqual(thinkingParams('MiniMax-M3', 'max'), { thinking: { type: 'adaptive' } });
-  assert.deepEqual(thinkingParams('deepseek-chat', 'max'), {});
-  assert.deepEqual(thinkingParams('Other-Model', 'max'), {});
-});
-
 test('请求体：模型、系统提示词、用户 JSON、思考参数', () => {
-  const body = buildRequestBody(['x'], { ...defaultProfile(), apiKey: 'k' }, { reasoning_effort: 'max' });
-  assert.equal(body.model, 'MiniMax-M3.1-Flash');
+  const body = buildRequestBody(['x'], 'MiniMax-M4', { reasoning_effort: 'max' });
+  assert.equal(body.model, 'MiniMax-M4');
   assert.equal(body.reasoning_effort, 'max');
   assert.equal(body.stream, false);
   const messages = body.messages as Array<{ role: string; content: string }>;
@@ -124,10 +112,14 @@ test('解析：代码块包裹、前后有废话、对象形式', () => {
 test('Anthropic 协议：走 /v1/messages，用 x-api-key，按文本块解析', async () => {
   resetTranslatorState();
   const calls: Array<{ url: string; headers: Record<string, string>; body: Record<string, unknown> }> = [];
-  const deps = makeDeps({ protocol: 'anthropic', baseUrl: 'https://api.anthropic.com', model: 'claude-sonnet-4-5' }, async (url, init) => {
-    calls.push({ url, headers: init.headers as Record<string, string>, body: JSON.parse(String(init.body)) as Record<string, unknown> });
-    return anthropicResponse(textsOf(init).map((t) => `译:${t}`));
-  });
+  const deps = makeDeps(
+    { protocol: 'anthropic', baseUrl: 'https://api.anthropic.com' },
+    async (url, init) => {
+      calls.push({ url, headers: init.headers as Record<string, string>, body: JSON.parse(String(init.body)) as Record<string, unknown> });
+      return anthropicResponse(textsOf(init).map((t) => `译:${t}`));
+    },
+    { translate: { model: 'claude-sonnet-4-5', reasoningEffort: 'medium', web: false } },
+  );
   const res = await translateItems([{ id: 'a', text: 'one' }], deps);
   assert.equal(res.ok, true);
   if (res.ok) assert.deepEqual(res.results, [{ id: 'a', text: '译:one' }]);
@@ -136,7 +128,9 @@ test('Anthropic 协议：走 /v1/messages，用 x-api-key，按文本块解析',
   assert.equal(calls[0]!.headers['anthropic-version'], '2023-06-01');
   assert.equal(calls[0]!.headers['anthropic-dangerous-direct-browser-access'], 'true');
   assert.equal(calls[0]!.body.model, 'claude-sonnet-4-5');
+  // 未知模型不发任何思考参数
   assert.equal('thinking' in calls[0]!.body, false);
+  assert.equal('output_config' in calls[0]!.body, false);
 });
 
 test('Anthropic 协议：401 映射为 auth', async () => {
@@ -230,7 +224,6 @@ test('2013 + 思考参数：去掉参数重试一次并记住', async () => {
   assert.equal(bodies.length, 2);
   assert.equal('reasoning_effort' in bodies[0]!, true);
   assert.equal('reasoning_effort' in bodies[1]!, false);
-  assert.deepEqual(thinkingParams('MiniMax-M3.1-Flash', 'max'), {});
 });
 
 test('未设置 Key：不发请求', async () => {
@@ -249,4 +242,75 @@ test('testConnection：成功时返回连接成功', async () => {
   const r = await testConnection(deps);
   assert.equal(r.ok, true);
   assert.match(r.message, /连接成功/);
+});
+
+test('翻译使用「翻译」功能行的模型与档位', async () => {
+  resetTranslatorState();
+  const bodies: Array<Record<string, unknown>> = [];
+  const deps = makeDeps(
+    {},
+    async (_url, init) => {
+      bodies.push(JSON.parse(String(init.body)) as Record<string, unknown>);
+      return okResponse(['译:x']);
+    },
+    { translate: { model: 'MiniMax-M4', reasoningEffort: 'low', web: false } },
+  );
+  const res = await translateItems([{ id: 'a', text: 'x' }], deps);
+  assert.equal(res.ok, true);
+  assert.equal(bodies[0]!.model, 'MiniMax-M4');
+  assert.equal(bodies[0]!.reasoning_effort, 'low');
+});
+
+test('Anthropic 协议：M4 发 output_config.effort', async () => {
+  resetTranslatorState();
+  const calls: Array<{ url: string; body: Record<string, unknown> }> = [];
+  const deps = makeDeps(
+    { protocol: 'anthropic', baseUrl: 'https://api.minimax.cn/anthropic' },
+    async (url, init) => {
+      calls.push({ url, body: JSON.parse(String(init.body)) as Record<string, unknown> });
+      return anthropicResponse(['译:x']);
+    },
+    { translate: { model: 'MiniMax-M4', reasoningEffort: 'medium', web: false } },
+  );
+  await translateItems([{ id: 'a', text: 'x' }], deps);
+  assert.equal(calls[0]!.url, 'https://api.minimax.cn/anthropic/v1/messages');
+  assert.deepEqual(calls[0]!.body.output_config, { effort: 'medium' });
+  assert.equal(calls[0]!.body.max_tokens, 32768);
+});
+
+test('输出被思考占满：上限翻倍重试一次', async () => {
+  resetTranslatorState();
+  const caps: number[] = [];
+  let n = 0;
+  const deps = makeDeps({}, async (_url, init) => {
+    const body = JSON.parse(String(init.body)) as { max_completion_tokens: number };
+    caps.push(body.max_completion_tokens);
+    n++;
+    if (n === 1) {
+      return new Response(JSON.stringify({ choices: [{ message: { content: '' }, finish_reason: 'length' }], base_resp: { status_code: 0 } }), {
+        status: 200,
+        headers: { 'Content-Type': 'application/json' },
+      });
+    }
+    return okResponse(['译:x']);
+  });
+  const res = await translateItems([{ id: 'a', text: 'x' }], deps);
+  assert.equal(res.ok, true);
+  assert.deepEqual(caps, [32768, 65536]);
+});
+
+test('两次都被占满：该条失败并给出明确提示', async () => {
+  resetTranslatorState();
+  const deps = makeDeps({}, async () =>
+    new Response(JSON.stringify({ choices: [{ message: { content: '' }, finish_reason: 'length' }], base_resp: { status_code: 0 } }), {
+      status: 200,
+      headers: { 'Content-Type': 'application/json' },
+    }),
+  );
+  const res = await translateItems([{ id: 'a', text: 'x' }], deps);
+  assert.equal(res.ok, true);
+  if (res.ok) {
+    assert.equal(res.failed.length, 1);
+    assert.match(res.failed[0]!.error.message, /思考占满输出上限/);
+  }
 });
