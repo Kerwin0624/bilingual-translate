@@ -538,8 +538,8 @@ Expected: FAIL（`askStream` 不存在）。
 
 在 `src/background/assistant.ts` 顶部改两行 import：
 
-1. 第一行改为 `import { chatOnce, chatStream, type ChatDeps } from './chat.ts';`（只加 `chatStream`）。
-2. 第二行的类型 import 里加上 `ReasoningEffort`（插在 `DeepCard` 之后）。
+1. 把 `import { chatOnce, type ChatDeps } from './chat.ts';` 改为 `import { chatOnce, chatStream, type ChatDeps } from './chat.ts';`。
+2. 在 `import type { AskRequest, AskResponse, DeepCard, SearchSource, Settings, SuggestRequest, SuggestResponse } from '../shared/types.ts';` 里加上 `ReasoningEffort`（插在 `DeepCard` 之后）。
 
 在文件末尾追加：
 
