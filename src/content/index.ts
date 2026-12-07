@@ -60,6 +60,7 @@ class PageTranslator {
   private drawer: Drawer | null = null;
   private deep = new WeakMap<Element, DeepState>();
   private doc: Document;
+  private streamPort: chrome.runtime.Port | null = null;
 
   constructor(doc: Document) {
     this.doc = doc;
@@ -85,6 +86,7 @@ class PageTranslator {
     });
     this.drawer = new Drawer(this.doc, {
       onSend: (question) => void this.sendAsk(question),
+      onStop: () => this.stopAsk(),
       onWebChange: (on) => void this.send({ type: 'set-feature-web', feature: 'ask', on }),
       onOpenSettings: () => void this.send({ type: 'open-options' }),
       onOpenChange: (open) => this.widget?.update({ hidden: open }),
@@ -482,25 +484,55 @@ class PageTranslator {
     const drawer = this.drawer;
     if (!drawer) return;
     const context = drawer.currentContext();
+    // 历史要在插入本轮问题与空回答之前取，否则会把它们算进去
+    const history = drawer.history().slice(0, -1);
     const sessionId = drawer.appendQuestion(question);
-    drawer.setBusy(sessionId, true);
-    try {
-      const res = (await chrome.runtime.sendMessage({
-        type: 'ask',
-        request: { feature: 'ask', context, question, history: drawer.history().slice(0, -1) },
-      })) as AskResponse | undefined;
-      if (!res || !res.ok) {
-        drawer.appendError(sessionId, res?.error ?? '扩展后台无响应');
-      } else {
-        drawer.appendAnswer(sessionId, res.answer, res.sources, res.webUsed, res.followups ?? []);
+    drawer.beginAnswer(sessionId);
+    this.streamPort?.disconnect();
+    const port = chrome.runtime.connect({ name: 'ask-stream' });
+    this.streamPort = port;
+    const close = (): void => {
+      if (this.streamPort !== port) return;
+      this.streamPort = null;
+      port.disconnect();
+    };
+    port.onMessage.addListener((raw) => {
+      if (this.streamPort !== port) return;
+      const msg = raw as
+        | { type: 'phase'; phase: 'queries' | 'search' | 'thinking' | 'answer' }
+        | { type: 'thinking'; delta: string }
+        | { type: 'text'; delta: string }
+        | { type: 'done'; answer: string; sources: SearchSource[]; webUsed: boolean; followups: string[]; model?: string; effort?: ReasoningEffort }
+        | { type: 'error'; message: string }
+        | { type: 'aborted' };
+      if (msg.type === 'phase') drawer.setPhase(sessionId, msg.phase);
+      else if (msg.type === 'thinking') drawer.appendThinking(sessionId, msg.delta);
+      else if (msg.type === 'text') drawer.appendText(sessionId, msg.delta);
+      else if (msg.type === 'done') {
+        drawer.finishAnswer(sessionId, msg);
+        // 标签以后台实际使用的模型与档位为准
+        if (msg.model) {
+          drawer.setModelLabel(this.formatLabel(msg.model, msg.effort ?? this.settings.features.ask.reasoningEffort, this.settings.features.ask.web, 'ask'));
+        }
+        close();
+      } else if (msg.type === 'error') {
+        drawer.appendError(sessionId, msg.message);
+        close();
+      } else if (msg.type === 'aborted') {
+        drawer.stopAnswer(sessionId);
+        close();
       }
-      // 标签以后台实际使用的模型与档位为准
-      if (res?.model) {
-        drawer.setModelLabel(this.formatLabel(res.model, res.effort ?? this.settings.features.ask.reasoningEffort, this.settings.features.ask.web, 'ask'));
-      }
-    } catch {
-      drawer.appendError(sessionId, '扩展后台无响应，请刷新页面');
-    }
+    });
+    port.onDisconnect.addListener(() => {
+      if (this.streamPort !== port) return;
+      this.streamPort = null;
+      drawer.appendError(sessionId, '连接中断，可重试');
+    });
+    port.postMessage({ type: 'start', request: { feature: 'ask', context, question, history } });
+  }
+
+  private stopAsk(): void {
+    this.streamPort?.postMessage({ type: 'abort' });
   }
 
   /** 译文块、译文里的选区、原文块都能定位到所属单元。 */
