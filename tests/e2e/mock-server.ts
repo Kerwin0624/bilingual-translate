@@ -8,6 +8,8 @@ export interface MockServer {
   /** 每次翻译请求带上去的原文数组，按到达顺序记录。 */
   readonly batches: string[][];
   setMode(mode: 'ok' | 'unauthorized'): void;
+  /** 流式返回的节奏：fast 立刻写完，slow 每帧间隔 400ms（给「停止」用例留时间） */
+  setStreamMode(mode: 'fast' | 'slow'): void;
   close(): Promise<void>;
 }
 
@@ -33,7 +35,7 @@ const DICT: Record<string, string> = {
 const translate = (text: string): string => DICT[text] ?? '这是一段测试用的中文译文。';
 
 export async function startMockServer(): Promise<MockServer> {
-  const state = { requests: 0, mode: 'ok' as 'ok' | 'unauthorized', batches: [] as string[][] };
+  const state = { requests: 0, mode: 'ok' as 'ok' | 'unauthorized', batches: [] as string[][], streamMode: 'fast' as 'fast' | 'slow' };
   const server = http.createServer((req, res) => {
     const chunks: Buffer[] = [];
     req.on('data', (c: Buffer) => chunks.push(c));
@@ -72,6 +74,36 @@ export async function startMockServer(): Promise<MockServer> {
           state.batches.push(items);
           text = JSON.stringify(items.map(translate));
         }
+        if (body.stream === true) {
+          res.setHeader('Content-Type', 'text/event-stream');
+          const half = Math.max(1, Math.ceil(text.length / 2));
+          const parts = [text.slice(0, half), text.slice(half)];
+          const frames = anthropic
+            ? [
+                `data: ${JSON.stringify({ type: 'message_start', message: { usage: { input_tokens: 10, output_tokens: 0 } } })}\n\n`,
+                `data: ${JSON.stringify({ type: 'content_block_delta', delta: { type: 'thinking_delta', thinking: '先想一下' } })}\n\n`,
+                ...parts.map((p) => `data: ${JSON.stringify({ type: 'content_block_delta', delta: { type: 'text_delta', text: p } })}\n\n`),
+                `data: ${JSON.stringify({ type: 'message_delta', delta: { stop_reason: 'end_turn' }, usage: { output_tokens: 10 } })}\n\n`,
+                'data: {"type":"message_stop"}\n\n',
+              ]
+            : [
+                `data: ${JSON.stringify({ choices: [{ delta: { reasoning_content: '先想一下' } }] })}\n\n`,
+                ...parts.map((p) => `data: ${JSON.stringify({ choices: [{ delta: { content: p } }] })}\n\n`),
+                `data: ${JSON.stringify({ choices: [{ delta: {}, finish_reason: 'stop' }], usage: { prompt_tokens: 10, completion_tokens: 10 } })}\n\n`,
+                'data: [DONE]\n\n',
+              ];
+          const gap = state.streamMode === 'slow' ? 400 : 0;
+          void (async () => {
+            for (const frame of frames) {
+              // 客户端中止后连接已断，别再往里写
+              if (res.writableEnded || res.destroyed) return;
+              res.write(frame);
+              if (gap) await new Promise((r) => setTimeout(r, gap));
+            }
+            if (!res.writableEnded && !res.destroyed) res.end();
+          })();
+          return;
+        }
         const usage = anthropic ? { input_tokens: 10, output_tokens: 10 } : { prompt_tokens: 10, completion_tokens: 10 };
         res.end(
           JSON.stringify(
@@ -100,6 +132,9 @@ export async function startMockServer(): Promise<MockServer> {
     },
     setMode(mode) {
       state.mode = mode;
+    },
+    setStreamMode(mode) {
+      state.streamMode = mode;
     },
     close: () => new Promise<void>((resolve) => server.close(() => resolve())),
   };
