@@ -131,4 +131,7 @@ export interface AskResponse {
   webUsed: boolean;
   followups?: string[];
   error?: string;
+  /** 本次实际使用的模型与思考档位（后台现读设置得到） */
+  model?: string;
+  effort?: ReasoningEffort;
 }

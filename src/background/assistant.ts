@@ -135,12 +135,12 @@ export async function ask(req: AskRequest, deps: AssistantDeps): Promise<AskResp
     await deps.recordUsage?.(res.promptTokens, res.completionTokens, model);
     if (req.feature === 'deep') {
       const deep = parseDeep(res.text);
-      return { ok: true, answer: deep ? deep.one : res.text.trim(), deep, sources, webUsed: sources.length > 0 };
+      return { ok: true, answer: deep ? deep.one : res.text.trim(), deep, sources, webUsed: sources.length > 0, model, effort };
     }
     const suffix = webNote ? `\n\n（${webNote}）` : '';
     const { answer, followups } = parseFollowups(res.text);
-    return { ok: true, answer: answer + suffix, sources, webUsed: sources.length > 0, followups };
+    return { ok: true, answer: answer + suffix, sources, webUsed: sources.length > 0, followups, model, effort };
   } catch (e) {
-    return { ok: false, answer: '', sources, webUsed: sources.length > 0, error: e instanceof Error ? e.message : '请求失败' };
+    return { ok: false, answer: '', sources, webUsed: sources.length > 0, error: e instanceof Error ? e.message : '请求失败', model, effort };
   }
 }

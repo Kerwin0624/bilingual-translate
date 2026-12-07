@@ -303,6 +303,15 @@ export class Drawer {
     this.doc.defaultView?.setTimeout(() => this.input.focus(), 240);
   }
 
+  /** 设置变更或回答返回后，用真实使用的模型与档位刷新标签。 */
+  setModelLabel(label: string): void {
+    this.modelTag.textContent = label;
+  }
+
+  setWeb(on: boolean): void {
+    this.web.checked = on;
+  }
+
   close(): void {
     this.panel.classList.remove('open');
     this.cb.onOpenChange?.(false);

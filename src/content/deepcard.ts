@@ -22,15 +22,17 @@ export function renderDeepCard(
   onAsk: (question?: string) => void,
   onClose: () => void,
   cached = false,
+  modelLabel = '',
 ): HTMLDivElement {
   const card = el(doc, 'div', 'bt-deep-card') as HTMLDivElement;
   card.dataset.btState = 'done';
   const head = el(doc, 'div', 'bt-deep-head');
-  const meta = cached
+  const state = cached
     ? `已缓存 · 直接显示 · ${sources.length} 个来源`
     : webUsed
       ? `已联网核对 · ${sources.length} 个来源`
       : '未联网核对';
+  const meta = [modelLabel, state].filter(Boolean).join(' · ');
   const close = el(doc, 'button', 'bt-deep-close', '收起') as HTMLButtonElement;
   close.type = 'button';
   close.addEventListener('click', onClose);

@@ -1,5 +1,5 @@
 import { DEFAULT_FEATURES } from '../shared/constants.ts';
-import type { AskResponse, DeepCard, DisplayMode, FeatureKey, FeatureModel, PublicSettings, SearchSource, SuggestResponse, TranslateItem, TranslateResponse, WidgetPos } from '../shared/types.ts';
+import type { AskResponse, DeepCard, DisplayMode, FeatureKey, FeatureModel, PublicSettings, ReasoningEffort, SearchSource, SuggestResponse, TranslateItem, TranslateResponse, WidgetPos } from '../shared/types.ts';
 import { renderDeepCard, renderDeepError, renderDeepLoading } from './deepcard.ts';
 import { Drawer } from './drawer.ts';
 import { SelectionPopover } from './select.ts';
@@ -27,7 +27,7 @@ const DEFAULT_PUBLIC: PublicSettings = {
 const WAVE_SIZE = 40;
 
 type DeepResult =
-  | { ok: true; deep: DeepCard; sources: SearchSource[]; webUsed: boolean }
+  | { ok: true; deep: DeepCard; sources: SearchSource[]; webUsed: boolean; model?: string; effort?: ReasoningEffort }
   | { ok: false; error: string };
 
 interface DeepState {
@@ -80,7 +80,7 @@ class PageTranslator {
     });
     this.injector.applyDisplayMode(this.settings.displayMode);
     this.popover = new SelectionPopover(this.doc, {
-      onAsk: (text, block, inTranslation) => this.askFromSelection(text, block, inTranslation),
+      onAsk: (text, block, inTranslation) => void this.askFromSelection(text, block, inTranslation),
       onDeep: (block) => this.toggleDeep(block),
     });
     this.drawer = new Drawer(this.doc, {
@@ -96,6 +96,10 @@ class PageTranslator {
       if (msg?.type === 'toggle') void this.toggle();
       else if (msg?.type === 'settings-changed') void this.reloadSettings();
       return undefined;
+    });
+    // 设置页保存后不会主动通知内容脚本：直接监听存储变化，标签与开关才能跟随真实设置
+    chrome.storage.onChanged.addListener((changes, area) => {
+      if (area === 'local' && changes.settings) void this.reloadSettings();
     });
     this.doc.addEventListener('click', (e) => this.onClick(e), true);
     this.watchNavigation();
@@ -182,6 +186,14 @@ class PageTranslator {
     this.settings = await this.readSettings();
     this.injector.applyDisplayMode(this.settings.displayMode);
     this.syncWidget();
+    this.syncDrawerHeader();
+  }
+
+  /** 抽屉开着时，把顶部标签与联网开关刷新成真实设置。 */
+  private syncDrawerHeader(): void {
+    if (!this.drawer?.isOpen()) return;
+    this.drawer.setModelLabel(this.modelLabel('ask'));
+    this.drawer.setWeb(this.settings.features.ask.web);
   }
 
   private startObservers(): void {
@@ -430,15 +442,21 @@ class PageTranslator {
     return `${text}\n\n页面标题：${this.doc.title}\n网址：${location.href}`;
   }
 
-  private modelLabel(feature: FeatureKey): string {
-    const f: FeatureModel = this.settings.features[feature];
-    const effort = f.reasoningEffort === 'off' ? '关闭' : f.reasoningEffort;
-    const web = feature === 'translate' ? '' : f.web ? ' · 联网核对开' : ' · 联网核对关';
-    return `${f.model} · 思考 ${effort}${web}`;
+  private formatLabel(model: string, effort: ReasoningEffort, web: boolean, feature: FeatureKey): string {
+    const e = effort === 'off' ? '关闭' : effort;
+    const w = feature === 'translate' ? '' : web ? ' · 联网核对开' : ' · 联网核对关';
+    return `${model} · 思考 ${e}${w}`;
   }
 
-  private openAsk(context: string, preset?: string): void {
+  private modelLabel(feature: FeatureKey): string {
+    const f: FeatureModel = this.settings.features[feature];
+    return this.formatLabel(f.model, f.reasoningEffort, f.web, feature);
+  }
+
+  private async openAsk(context: string, preset?: string): Promise<void> {
     if (!this.drawer) return;
+    // 标签与开关必须反映真实设置：打开前先现读一次，不能用页面加载时的缓存
+    await this.reloadSettings();
     const f = this.settings.features.ask;
     this.drawer.open({
       context,
@@ -476,6 +494,10 @@ class PageTranslator {
       } else {
         drawer.appendAnswer(sessionId, res.answer, res.sources, res.webUsed, res.followups ?? []);
       }
+      // 标签以后台实际使用的模型与档位为准
+      if (res?.model) {
+        drawer.setModelLabel(this.formatLabel(res.model, res.effort ?? this.settings.features.ask.reasoningEffort, this.settings.features.ask.web, 'ask'));
+      }
     } catch {
       drawer.appendError(sessionId, '扩展后台无响应，请刷新页面');
     }
@@ -492,16 +514,16 @@ class PageTranslator {
     return [...this.units.values()].find((u) => u.el === block || u.el.contains(block));
   }
 
-  private askFromSelection(text: string, block: Element | null, inTranslation: boolean): void {
+  private async askFromSelection(text: string, block: Element | null, inTranslation: boolean): Promise<void> {
     if (!inTranslation) {
-      this.openAsk(this.pageContext(text));
+      await this.openAsk(this.pageContext(text));
       return;
     }
     // 划的是译文：把对应原文一起带上，模型才答得准
     const unit = this.unitOf(block);
     const original = unit ? unit.segments.join('\n') : '';
     const head = original && original !== text ? `选中的译文：${text}\n对应原文：${original}` : `选中的译文：${text}`;
-    this.openAsk(`${head}\n\n页面标题：${this.doc.title}\n网址：${location.href}`);
+    await this.openAsk(`${head}\n\n页面标题：${this.doc.title}\n网址：${location.href}`);
   }
 
   /** 深读：打开 / 收起；结果留在内存里，再点开直接显示，不再请求。 */
@@ -551,7 +573,7 @@ class PageTranslator {
     const finish = (res: AskResponse | undefined) => {
       state.result =
         res && res.ok && res.deep
-          ? { ok: true, deep: res.deep, sources: res.sources, webUsed: res.webUsed }
+          ? { ok: true, deep: res.deep, sources: res.sources, webUsed: res.webUsed, model: res.model, effort: res.effort }
           : { ok: false, error: res?.error ?? '深读失败' };
       if (state.open) this.renderDeepResult(state, anchor, false);
     };
@@ -581,8 +603,10 @@ class PageTranslator {
       return;
     }
     const context = this.pageContext(state.text);
+    const effort = result.effort ?? this.settings.features.deep.reasoningEffort;
+    const label = result.model ? `${result.model} · 思考 ${effort === 'off' ? '关闭' : effort}` : '';
     inner.appendChild(
-      renderDeepCard(this.doc, result.deep, result.sources, result.webUsed, (q) => this.openAsk(context, q), () => this.toggleDeep(anchor), cached),
+      renderDeepCard(this.doc, result.deep, result.sources, result.webUsed, (q) => void this.openAsk(context, q), () => this.toggleDeep(anchor), cached, label),
     );
   }
 
