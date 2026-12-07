@@ -40,6 +40,10 @@ test('追问正文按 Markdown 渲染，不残留符号', async ({ context }) =>
   const text = (await page.locator('#bt-drawer-host .msg.a .md').textContent()) ?? '';
   expect(text).not.toContain('**');
   expect(text).not.toContain('| --- |');
+  // 回答变长后线程会自动滚到底部；截图前滚回顶部，让收起的思考块也拍进去
+  await page.locator('#bt-drawer-host .thread').evaluate((el) => {
+    el.scrollTop = 0;
+  });
   await page.screenshot({ path: 'shots/ask-markdown.png' });
 });
 
