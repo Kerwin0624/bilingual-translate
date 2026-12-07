@@ -84,6 +84,9 @@ test('追问：思考块可折叠', async ({ context }) => {
   await openAsk(page);
   await page.locator('#bt-drawer-host textarea').fill('测试问题');
   await page.locator('#bt-drawer-host textarea').press('Enter');
+  // 正文开始后已自动收起；点一下展开，再点一下收起
+  await expect(page.locator('#bt-drawer-host .think-body')).toBeHidden();
+  await page.locator('#bt-drawer-host .think-head').click();
   await expect(page.locator('#bt-drawer-host .think-body')).toBeVisible();
   await page.locator('#bt-drawer-host .think-head').click();
   await expect(page.locator('#bt-drawer-host .think-body')).toBeHidden();

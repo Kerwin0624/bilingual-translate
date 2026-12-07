@@ -1,3 +1,4 @@
+import { renderMarkdown } from '../shared/markdown.ts';
 import type { SearchSource } from '../shared/types.ts';
 
 export interface DrawerCallbacks {
@@ -29,6 +30,8 @@ interface Turn {
   thinking?: string;
   /** 思考块是否展开；undefined 视为展开 */
   thinkOpen?: boolean;
+  /** 是否还由程序自动收起思考块；用户手动点过标题后置为 false */
+  thinkAuto?: boolean;
   phase?: 'queries' | 'search' | 'thinking' | 'answer';
   streaming?: boolean;
   stopped?: boolean;
@@ -114,6 +117,22 @@ kbd { font: 10.5px/1 ui-monospace, SFMono-Regular, Menlo, monospace; background:
 .send { height: 34px; padding: 0 14px; border-radius: 8px; border: 0; background: #3b6fd4; color: #fff; font: inherit; font-weight: 600; cursor: pointer; }
 .send:disabled { opacity: .5; cursor: default; }
 .send.stop { background: #c0392b; }
+.msg.a .md { white-space: normal; }
+.msg.a .md > :first-child { margin-top: 0; }
+.msg.a .md > :last-child { margin-bottom: 0; }
+.msg.a .md p { margin: 6px 0; }
+.msg.a .md ul, .msg.a .md ol { margin: 6px 0; padding-left: 20px; }
+.msg.a .md li { margin: 2px 0; }
+.msg.a .md code { font: 12.5px/1.5 ui-monospace, SFMono-Regular, Menlo, monospace; background: #eceef1; border-radius: 4px; padding: 1px 4px; }
+.msg.a .md pre { margin: 6px 0; padding: 8px 10px; background: #eceef1; border-radius: 8px; overflow: auto; }
+.msg.a .md pre code { background: transparent; padding: 0; }
+.msg.a .md blockquote { margin: 6px 0; padding: 2px 10px; border-left: 3px solid #d5d9df; color: #4b5563; }
+.msg.a .md a { color: #3b6fd4; }
+.msg.a .md h1, .msg.a .md h2, .msg.a .md h3, .msg.a .md h4, .msg.a .md h5, .msg.a .md h6 { margin: 10px 0 4px; font-size: 14px; font-weight: 600; }
+.msg.a .md hr { border: 0; border-top: 1px solid #e3e6ea; margin: 8px 0; }
+.msg.a .md table { border-collapse: collapse; margin: 6px 0; font-size: 13px; }
+.msg.a .md th, .msg.a .md td { border: 1px solid #e3e6ea; padding: 4px 8px; }
+.msg.a .md th { background: #f0f2f5; }
 .status { font-size: 12px; color: #6b7280; padding: 2px 0 6px; }
 .think { margin: 2px 0 8px; border: 1px solid #e3e6ea; border-radius: 8px; background: #f7f8fa; }
 .think-head { display: block; width: 100%; text-align: left; padding: 6px 10px; border: 0; background: transparent; font: inherit; font-size: 12px; color: #6b7280; cursor: pointer; }
@@ -134,6 +153,10 @@ kbd { font: 10.5px/1 ui-monospace, SFMono-Regular, Menlo, monospace; background:
   .ghost .pill { background: #24304a; }
   .think { background: #262a2f; border-color: #3a4047; }
   .think-head, .think-body { color: #9aa3ad; }
+  .msg.a .md code, .msg.a .md pre { background: #2f343a; }
+  .msg.a .md th { background: #2f343a; }
+  .msg.a .md th, .msg.a .md td { border-color: #3a4047; }
+  .msg.a .md blockquote { border-left-color: #3a4047; color: #9aa3ad; }
 }
 `;
 
@@ -409,7 +432,10 @@ export class Drawer {
   appendText(sessionId: number, delta: string): void {
     const t = this.lastTurn(sessionId);
     if (!t) return;
+    const first = !t.text;
     t.text += delta;
+    // 正文开始输出：思考块自动收起；用户手动操作过就不再自动处理
+    if (first && t.thinking && t.thinkAuto !== false && t.thinkOpen !== false) t.thinkOpen = false;
     this.renderLive();
   }
 
@@ -627,6 +653,7 @@ export class Drawer {
       thinkBody.textContent = t.thinking;
       thinkBody.hidden = !open;
       head.addEventListener('click', () => {
+        t.thinkAuto = false;
         t.thinkOpen = !open;
         const turnEl = box.closest('.msg') as HTMLElement | null;
         if (turnEl) this.refreshTurnEl(turnEl, t);
@@ -639,7 +666,8 @@ export class Drawer {
     const sources = t.sources ?? [];
     badge.textContent = t.webUsed ? '已联网核对 · ' + sources.length + ' 个来源' : '仅基于原文与模型知识，未联网核对';
     const body = this.doc.createElement('div');
-    body.textContent = t.text;
+    body.className = 'md';
+    body.appendChild(renderMarkdown(this.doc, t.text));
     el.append(badge, body);
     if (t.stopped) {
       const note = this.doc.createElement('div');
