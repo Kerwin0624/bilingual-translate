@@ -2,7 +2,7 @@ import type { ApiProfile, ApiProtocol, FeatureKey, FeatureModel, Settings } from
 
 export const TARGET_LANG = 'zh-CN';
 export const DEFAULT_BASE_URL = 'https://api.minimaxi.com/anthropic';
-export const DEFAULT_MODEL = 'MiniMax-M3.1-Flash';
+export const DEFAULT_MODEL = 'MiniMax-M4';
 export const DEFAULT_TAVILY_BASE_URL = 'https://api.tavily.com';
 
 export function defaultProfile(): ApiProfile {
@@ -18,9 +18,9 @@ export function defaultProfile(): ApiProfile {
 }
 
 export const DEFAULT_FEATURES: Record<FeatureKey, FeatureModel> = {
-  translate: { model: DEFAULT_MODEL, reasoningEffort: 'medium', web: false },
-  ask: { model: DEFAULT_MODEL, reasoningEffort: 'medium', web: true },
-  deep: { model: DEFAULT_MODEL, reasoningEffort: 'max', web: true },
+  translate: { model: DEFAULT_MODEL, reasoningEffort: 'low', web: false },
+  ask: { model: DEFAULT_MODEL, reasoningEffort: 'high', web: true },
+  deep: { model: DEFAULT_MODEL, reasoningEffort: 'high', web: true },
 };
 
 export const DEFAULT_SETTINGS: Settings = {

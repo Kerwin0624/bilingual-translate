@@ -62,7 +62,7 @@ test('start：按阶段、增量、done 的顺序推消息', async () => {
   assert.deepEqual(phases, ['thinking', 'answer']);
   const done = posted[posted.length - 1] as { answer: string; model: string };
   assert.equal(done.answer, '回答');
-  assert.equal(done.model, 'MiniMax-M3.1-Flash');
+  assert.equal(done.model, 'MiniMax-M4');
 });
 
 test('只接受追问：深读请求直接报错', async () => {

@@ -3,17 +3,20 @@ import assert from 'node:assert/strict';
 import { activeProfile, getPublicSettings, getSettings, saveSettings } from '../src/background/settings.ts';
 import { installFakeChrome } from './fake-chrome.ts';
 
-test('默认值：一套 MiniMax 配置、M3.1-Flash、中等思考、并发 8', async () => {
+test('默认值：一套 MiniMax 配置、M4、并发 8', async () => {
   installFakeChrome();
   const s = await getSettings();
   assert.equal(s.profiles.length, 1);
   const p = activeProfile(s);
   assert.equal(p.protocol, 'anthropic');
   assert.equal(p.baseUrl, 'https://api.minimaxi.com/anthropic');
-  assert.equal(p.model, 'MiniMax-M3.1-Flash');
+  assert.equal(p.model, 'MiniMax-M4');
   assert.equal(p.reasoningEffort, 'medium');
   assert.equal(s.concurrency, 8);
   assert.equal(s.displayMode, 'bilingual');
+  assert.deepEqual(s.features.translate, { model: 'MiniMax-M4', reasoningEffort: 'low', web: false });
+  assert.deepEqual(s.features.ask, { model: 'MiniMax-M4', reasoningEffort: 'high', web: true });
+  assert.deepEqual(s.features.deep, { model: 'MiniMax-M4', reasoningEffort: 'high', web: true });
 });
 
 test('公开设置不含 Key，只带当前配置的摘要', async () => {
@@ -58,4 +61,42 @@ test('activeProfileId 指向不存在的配置时回落到第一套', async () =
   await saveSettings({ activeProfileId: 'missing' });
   const s = await getSettings();
   assert.equal(activeProfile(s).id, s.profiles[0]!.id);
+});
+
+test('保存值等于旧默认：升级为新默认，联网开关保留', async () => {
+  const storage = installFakeChrome();
+  await storage.set({
+    settings: {
+      profiles: [{ id: 'p1', label: 'x', protocol: 'anthropic', baseUrl: 'https://api.minimaxi.com/anthropic', apiKey: 'k', model: 'MiniMax-M3.1-Flash', reasoningEffort: 'medium' }],
+      activeProfileId: 'p1',
+      features: {
+        translate: { model: 'MiniMax-M3.1-Flash', reasoningEffort: 'medium', web: false },
+        ask: { model: 'MiniMax-M3.1-Flash', reasoningEffort: 'medium', web: false },
+        deep: { model: 'MiniMax-M3.1-Flash', reasoningEffort: 'max', web: true },
+      },
+    },
+  });
+  const s = await getSettings();
+  assert.deepEqual(s.features.translate, { model: 'MiniMax-M4', reasoningEffort: 'low', web: false });
+  assert.deepEqual(s.features.ask, { model: 'MiniMax-M4', reasoningEffort: 'high', web: false });
+  assert.deepEqual(s.features.deep, { model: 'MiniMax-M4', reasoningEffort: 'high', web: true });
+});
+
+test('手动改过的配置不升级', async () => {
+  const storage = installFakeChrome();
+  await storage.set({
+    settings: {
+      profiles: [{ id: 'p1', label: 'x', protocol: 'anthropic', baseUrl: 'https://api.minimaxi.com/anthropic', apiKey: 'k', model: 'MiniMax-M3', reasoningEffort: 'max' }],
+      activeProfileId: 'p1',
+      features: {
+        translate: { model: 'MiniMax-M3.1-Flash', reasoningEffort: 'high', web: false },
+        ask: { model: 'MiniMax-M3', reasoningEffort: 'max', web: true },
+        deep: { model: 'MiniMax-M3.1-Flash', reasoningEffort: 'max', web: true },
+      },
+    },
+  });
+  const s = await getSettings();
+  assert.deepEqual(s.features.translate, { model: 'MiniMax-M3.1-Flash', reasoningEffort: 'high', web: false });
+  assert.deepEqual(s.features.ask, { model: 'MiniMax-M3', reasoningEffort: 'max', web: true });
+  assert.deepEqual(s.features.deep, { model: 'MiniMax-M4', reasoningEffort: 'high', web: true });
 });
