@@ -107,10 +107,8 @@ async function handle(msg: Message): Promise<unknown> {
         return { ok: false, message: e instanceof Error ? e.message : '搜索失败' };
       }
     }
-    case 'get-usage': {
-      const settings = await getSettings();
-      return getUsage(activeProfile(settings).model);
-    }
+    case 'get-usage':
+      return getUsage();
     case 'clear-cache':
       await cache.clear();
       return { ok: true };

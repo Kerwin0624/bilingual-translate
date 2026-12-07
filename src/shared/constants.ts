@@ -120,8 +120,3 @@ export const SUGGEST_SYSTEM = `你是网页阅读助手。用户会给你一段�
 export const QUERY_SYSTEM = `你是检索助手。用户会给你一段网页原文和一个问题。
 请生成 1 到 3 个用于搜索引擎的查询词，用来核对这段内容涉及的事实。
 只输出一个 JSON 数组，元素是字符串，不要任何解释。`;
-
-export const PRICES: Record<string, { input: number; output: number }> = {
-  'MiniMax-M3.1-Flash': { input: 1.0, output: 4.0 },
-  'MiniMax-M3': { input: 2.1, output: 8.4 },
-};
