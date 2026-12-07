@@ -63,8 +63,21 @@ test('思考块：手动操作后不再自动收起', async ({ context, mock }) 
   await expect(page.locator('#bt-drawer-host .think-body')).toBeVisible();
   // 思考阶段先手动收起再展开：此后程序不再自动处理
   await page.locator('#bt-drawer-host .think-head').click();
+  await expect(page.locator('#bt-drawer-host .think-body')).toBeHidden();
   await page.locator('#bt-drawer-host .think-head').click();
+  await expect(page.locator('#bt-drawer-host .think-body')).toBeVisible();
   await expect(page.locator('#bt-drawer-host .msg.a .md')).toBeVisible();
   await expect(page.locator('#bt-drawer-host .think-body')).toBeVisible();
   mock.setStreamMode('fast');
+});
+
+test('深读卡片按 Markdown 渲染', async ({ context }) => {
+  const page = await openArticle(context);
+  await page.locator('#bt-widget-host .ball').click();
+  await expect(page.locator('h1 + .bt-trans .bt-content')).toContainText('NVIDIA 宣布');
+  await page.locator('h1 + .bt-trans .bt-deep-chip').click();
+  await expect(page.locator('.bt-deep-card[data-bt-state="done"]')).toBeVisible();
+  await expect(page.locator('.bt-deep-card .md strong')).toHaveText('测试');
+  await expect(page.locator('.bt-deep-card .md code')).toHaveText('缩写');
+  await expect(page.locator('.bt-deep-card')).toContainText('这是一段测试结论');
 });

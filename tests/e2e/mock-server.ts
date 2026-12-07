@@ -70,7 +70,13 @@ export async function startMockServer(): Promise<MockServer> {
         if (system.includes('最值得追问的问题')) text = JSON.stringify(['建议问题一？', '建议问题二？', '建议问题三？']);
         else if (system.includes('查询词')) text = JSON.stringify(['核对查询词']);
         else if (system.includes('解读成一个 JSON 对象')) {
-          text = JSON.stringify({ one: '这是一段测试结论', terms: ['术语一：解释'], background: '测试背景', procurement: '测试启示', questions: ['追问一？', '追问二？'] });
+          text = JSON.stringify({
+            one: '这是一段**测试**结论',
+            terms: ['术语一：解释 `缩写`'],
+            background: '测试背景',
+            procurement: '测试启示',
+            questions: ['追问一？', '追问二？'],
+          });
         } else if (system.includes('网页阅读助手')) {
           text = [
             '这是测试回答 [1]',
@@ -110,7 +116,8 @@ export async function startMockServer(): Promise<MockServer> {
                 `data: ${JSON.stringify({ choices: [{ delta: {}, finish_reason: 'stop' }], usage: { prompt_tokens: 10, completion_tokens: 10 } })}\n\n`,
                 'data: [DONE]\n\n',
               ];
-          const gap = state.streamMode === 'slow' ? 400 : 0;
+          // 慢速模式：每帧间隔 1 秒，给「停止」与「手动折叠思考块」的用例留出稳定的操作窗口
+          const gap = state.streamMode === 'slow' ? 1000 : 0;
           void (async () => {
             for (const frame of frames) {
               // 客户端中止后连接已断，别再往里写

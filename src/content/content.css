@@ -85,6 +85,18 @@ html.bt-translation-only .bt-orig-host > :not(.bt-trans) { display: none !import
 .bt-deep-meta { font-size: 12px; color: #6b7280; }
 .bt-deep-card h4 { margin: 10px 0 4px; font-size: 13px; color: #6b7280; font-weight: 600; }
 .bt-deep-card p { margin: 0; }
+.bt-deep-card .md > :first-child { margin-top: 0; }
+.bt-deep-card .md > :last-child { margin-bottom: 0; }
+.bt-deep-card .md p { margin: 6px 0; }
+.bt-deep-card .md ul, .bt-deep-card .md ol { margin: 6px 0; padding-left: 18px; }
+.bt-deep-card .md code { font: 12px/1.5 ui-monospace, SFMono-Regular, Menlo, monospace; background: #eceef1; border-radius: 4px; padding: 1px 4px; }
+.bt-deep-card .md pre { margin: 6px 0; padding: 8px 10px; background: #eceef1; border-radius: 8px; overflow: auto; }
+.bt-deep-card .md pre code { background: transparent; padding: 0; }
+.bt-deep-card .md blockquote { margin: 6px 0; padding: 2px 10px; border-left: 3px solid #d5d9df; color: #4b5563; }
+.bt-deep-card .md a { color: #3b6fd4; }
+.bt-deep-card .md table { border-collapse: collapse; margin: 6px 0; font-size: 13px; }
+.bt-deep-card .md th, .bt-deep-card .md td { border: 1px solid #e3e6ea; padding: 4px 8px; }
+.bt-deep-card .md th { background: #f0f2f5; }
 .bt-deep-card ul, .bt-deep-sources { margin: 4px 0 0; padding-left: 18px; }
 .bt-deep-sources a { color: #3b6fd4; text-decoration: none; }
 .bt-deep-actions { display: flex; gap: 8px; flex-wrap: wrap; margin-top: 12px; }
