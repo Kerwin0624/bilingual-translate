@@ -40,6 +40,7 @@ test('追问正文按 Markdown 渲染，不残留符号', async ({ context }) =>
   const text = (await page.locator('#bt-drawer-host .msg.a .md').textContent()) ?? '';
   expect(text).not.toContain('**');
   expect(text).not.toContain('| --- |');
+  await page.screenshot({ path: 'shots/ask-markdown.png' });
 });
 
 test('思考块：正文开始输出后自动收起', async ({ context }) => {
