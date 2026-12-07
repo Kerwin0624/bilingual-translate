@@ -7,6 +7,7 @@ import { activeProfile, getPublicSettings, getSettings, saveSettings } from './s
 import { testConnection, translateItems, type TranslatorDeps } from './translator.ts';
 import { searchTavily } from './tavily.ts';
 import { getUsage, recordUsage } from './usage.ts';
+import { ASK_STREAM_PORT, handleAskStream } from './stream.ts';
 
 const cache = new TranslationCache(chrome.storage.local);
 const queue = new TaskQueue(LIMITS.concurrency);
@@ -145,6 +146,11 @@ chrome.runtime.onMessage.addListener((msg: Message, _sender, sendResponse) => {
     sendResponse({ ok: false, error: { code: 'unknown', message: e instanceof Error ? e.message : String(e) } }),
   );
   return true;
+});
+
+chrome.runtime.onConnect.addListener((port) => {
+  if (port.name !== ASK_STREAM_PORT) return;
+  handleAskStream(port, assistantDeps);
 });
 
 chrome.action.onClicked.addListener(() => {

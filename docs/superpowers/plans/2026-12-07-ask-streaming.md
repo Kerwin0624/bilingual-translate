@@ -687,7 +687,13 @@ function fakePort() {
 }
 
 function depsWith(answer = '回答') {
-  const settings: Settings = { ...DEFAULT_SETTINGS, profiles: [{ ...defaultProfile(), apiKey: 'k' }], activeProfileId: 'p1' };
+  const settings: Settings = {
+    ...DEFAULT_SETTINGS,
+    profiles: [{ ...defaultProfile(), apiKey: 'k' }],
+    activeProfileId: 'p1',
+    // 关掉联网核对：不配 Tavily Key 时回答会附带提示，这里要断言纯回答文本
+    features: { ...DEFAULT_SETTINGS.features, ask: { ...DEFAULT_SETTINGS.features.ask, web: false } },
+  };
   return {
     fetch: (async () =>
       new Response(
@@ -716,7 +722,9 @@ test('start：按阶段、增量、done 的顺序推消息', async () => {
   emit({ type: 'start', request: { feature: 'ask', context: 'ctx', question: 'q' } });
   await new Promise((r) => setTimeout(r, 30));
   const types = posted.map((m) => (m as { type: string }).type);
-  assert.deepEqual(types, ['phase', 'text', 'done']);
+  assert.deepEqual(types, ['phase', 'phase', 'text', 'done']);
+  const phases = posted.filter((m) => (m as { type: string }).type === 'phase').map((m) => (m as { phase: string }).phase);
+  assert.deepEqual(phases, ['thinking', 'answer']);
   const done = posted[posted.length - 1] as { answer: string; model: string };
   assert.equal(done.answer, '回答');
   assert.equal(done.model, 'MiniMax-M3.1-Flash');
