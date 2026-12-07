@@ -48,6 +48,15 @@ test('旧记录没有分桶：保留总量，费用不计价', async () => {
   assert.equal(u.estimatedCost, 0);
 });
 
+test('没有任何记录：视为已计价、费用为 0', async () => {
+  installFakeChrome();
+  const u = await getUsage(nov);
+  assert.equal(u.requests, 0);
+  assert.equal(u.priced, true);
+  assert.equal(u.estimatedCost, 0);
+  assert.deepEqual(u.unpricedModels, []);
+});
+
 test('estimateCost：未知模型为 0', () => {
   assert.equal(estimateCost('Unknown', 1_000_000, 1_000_000), 0);
   assert.ok(Math.abs(estimateCost('MiniMax-M4', 1_000_000, 1_000_000) - 25) < 1e-9);

@@ -85,8 +85,9 @@ export async function getUsage(now: Date = new Date()): Promise<UsageSummary> {
   const month = monthOf(now);
   const raw = (await chrome.storage.local.get(KEY))[KEY] as Partial<UsageRecord> | undefined;
   const record = normalize(raw, month);
-  // 旧记录没有 byModel：无法知道每个模型的用量，费用只能标记为未计价
-  const priced = raw !== undefined && raw.month === month && raw.byModel !== undefined;
+  // 只有「本月已有记录但没有分桶」才算旧记录；没有记录或已跨月时按零用量计价
+  const legacy = raw !== undefined && raw.month === month && raw.byModel === undefined;
+  const priced = !legacy;
   let estimatedCost = 0;
   const unpricedModels: string[] = [];
   for (const [model, u] of Object.entries(record.byModel)) {
