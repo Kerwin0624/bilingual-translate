@@ -163,7 +163,7 @@ function renderInline(doc: Document, src: string, into: Node, allowLink = true):
   };
   while (i < src.length) {
     const ch = src[i]!;
-    if (ch === '\' && i + 1 < src.length && ESCAPABLE.has(src[i + 1]!)) {
+    if (ch === '\\' && i + 1 < src.length && ESCAPABLE.has(src[i + 1]!)) {
       buf += src[i + 1];
       i += 2;
       continue;
