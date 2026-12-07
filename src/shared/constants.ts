@@ -50,9 +50,11 @@ export interface ProviderPreset {
 
 // 预设只填协议与基址；模型建议以「同步官方模型列表」拿到的为准
 export const PROVIDER_PRESETS: ProviderPreset[] = [
-  { label: 'MiniMax（Anthropic 协议）', protocol: 'anthropic', baseUrl: 'https://api.minimaxi.com/anthropic', models: ['MiniMax-M3.1-Flash', 'MiniMax-M3'] },
-  { label: 'MiniMax（国内 · OpenAI 兼容）', protocol: 'openai', baseUrl: 'https://api.minimaxi.com/v1', models: ['MiniMax-M3.1-Flash', 'MiniMax-M3'] },
-  { label: 'MiniMax（国际 · OpenAI 兼容）', protocol: 'openai', baseUrl: 'https://api.minimax.io/v1', models: ['MiniMax-M3.1-Flash', 'MiniMax-M3'] },
+  { label: 'MiniMax（Anthropic 协议）', protocol: 'anthropic', baseUrl: 'https://api.minimaxi.com/anthropic', models: ['MiniMax-M4', 'MiniMax-M3.1-Flash', 'MiniMax-M3'] },
+  { label: 'MiniMax（国内 · OpenAI 兼容）', protocol: 'openai', baseUrl: 'https://api.minimaxi.com/v1', models: ['MiniMax-M4', 'MiniMax-M3.1-Flash', 'MiniMax-M3'] },
+  { label: 'MiniMax（国际 · OpenAI 兼容）', protocol: 'openai', baseUrl: 'https://api.minimax.io/v1', models: ['MiniMax-M4', 'MiniMax-M3.1-Flash', 'MiniMax-M3'] },
+  { label: 'MiniMax（国内新域名 · Anthropic 协议）', protocol: 'anthropic', baseUrl: 'https://api.minimax.cn/anthropic', models: ['MiniMax-M4', 'MiniMax-M3.1-Flash', 'MiniMax-M3'] },
+  { label: 'MiniMax（国内新域名 · OpenAI 兼容）', protocol: 'openai', baseUrl: 'https://api.minimax.cn/v1', models: ['MiniMax-M4', 'MiniMax-M3.1-Flash', 'MiniMax-M3'] },
   { label: 'DeepSeek', protocol: 'openai', baseUrl: 'https://api.deepseek.com/v1', models: ['deepseek-chat', 'deepseek-reasoner'] },
   { label: 'Moonshot（Kimi）', protocol: 'openai', baseUrl: 'https://api.moonshot.cn/v1', models: [] },
   { label: '智谱 GLM', protocol: 'openai', baseUrl: 'https://open.bigmodel.cn/api/paas/v4', models: [] },
