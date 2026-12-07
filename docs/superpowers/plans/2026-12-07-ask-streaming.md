@@ -536,18 +536,10 @@ Expected: FAIL（`askStream` 不存在）。
 
 - [ ] **Step 3: 写实现**
 
-在 `src/background/assistant.ts` 顶部 import 补上 `chatStream` 与 `ReasoningEffort`：
+在 `src/background/assistant.ts` 顶部改两行 import：
 
-```ts
-import { chatOnce, chatStream, type AssistantDeps as _Unused } from './chat.ts';
-```
-
-实际写法（保持现有 import 结构）：
-
-```ts
-import { chatOnce, chatStream, type ChatDeps } from './chat.ts';
-import type { ApiProfile, AskRequest, AskResponse, DeepCard, ReasoningEffort, SearchSource, Settings, SuggestRequest, SuggestResponse } from '../shared/types.ts';
-```
+1. 第一行改为 `import { chatOnce, chatStream, type ChatDeps } from './chat.ts';`（只加 `chatStream`）。
+2. 第二行的类型 import 里加上 `ReasoningEffort`（插在 `DeepCard` 之后）。
 
 在文件末尾追加：
 
@@ -1071,7 +1063,33 @@ const PHASE_TEXT: Record<string, string> = {
     }
 ```
 
-9. CSS 字符串里追加：
+9. `appendError` 改为：流式失败时去掉空白的回答轮次，已有内容则只收尾状态。
+
+```ts
+  appendError(sessionId: number, message: string): void {
+    const s = this.sessions.find((x) => x.id === sessionId);
+    if (!s) return;
+    s.busy = false;
+    const last = s.turns[s.turns.length - 1];
+    if (last && last.role === 'assistant' && last.streaming) {
+      if (!last.text.trim() && !last.thinking) s.turns.pop();
+      else {
+        last.streaming = false;
+        last.phase = undefined;
+      }
+    }
+    if (s !== this.current) return;
+    this.renderMain();
+    const el = this.doc.createElement('div');
+    el.className = 'msg err';
+    el.textContent = message;
+    this.thread.appendChild(el);
+    this.thread.scrollTop = this.thread.scrollHeight;
+    this.renderSend();
+  }
+```
+
+10. CSS 字符串里追加：
 
 ```css
 .status { font-size: 12px; color: #6b7280; padding: 2px 0 6px; }
