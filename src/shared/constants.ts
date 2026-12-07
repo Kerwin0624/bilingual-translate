@@ -2,7 +2,7 @@ import type { ApiProfile, ApiProtocol, FeatureKey, FeatureModel, Settings } from
 
 export const TARGET_LANG = 'zh-CN';
 export const DEFAULT_BASE_URL = 'https://api.minimaxi.com/anthropic';
-export const DEFAULT_MODEL = 'MiniMax-M3.1-Flash';
+export const DEFAULT_MODEL = 'MiniMax-M4';
 export const DEFAULT_TAVILY_BASE_URL = 'https://api.tavily.com';
 
 export function defaultProfile(): ApiProfile {
@@ -18,9 +18,9 @@ export function defaultProfile(): ApiProfile {
 }
 
 export const DEFAULT_FEATURES: Record<FeatureKey, FeatureModel> = {
-  translate: { model: DEFAULT_MODEL, reasoningEffort: 'medium', web: false },
-  ask: { model: DEFAULT_MODEL, reasoningEffort: 'medium', web: true },
-  deep: { model: DEFAULT_MODEL, reasoningEffort: 'max', web: true },
+  translate: { model: DEFAULT_MODEL, reasoningEffort: 'low', web: false },
+  ask: { model: DEFAULT_MODEL, reasoningEffort: 'high', web: true },
+  deep: { model: DEFAULT_MODEL, reasoningEffort: 'high', web: true },
 };
 
 export const DEFAULT_SETTINGS: Settings = {
@@ -50,9 +50,11 @@ export interface ProviderPreset {
 
 // 预设只填协议与基址；模型建议以「同步官方模型列表」拿到的为准
 export const PROVIDER_PRESETS: ProviderPreset[] = [
-  { label: 'MiniMax（Anthropic 协议）', protocol: 'anthropic', baseUrl: 'https://api.minimaxi.com/anthropic', models: ['MiniMax-M3.1-Flash', 'MiniMax-M3'] },
-  { label: 'MiniMax（国内 · OpenAI 兼容）', protocol: 'openai', baseUrl: 'https://api.minimaxi.com/v1', models: ['MiniMax-M3.1-Flash', 'MiniMax-M3'] },
-  { label: 'MiniMax（国际 · OpenAI 兼容）', protocol: 'openai', baseUrl: 'https://api.minimax.io/v1', models: ['MiniMax-M3.1-Flash', 'MiniMax-M3'] },
+  { label: 'MiniMax（Anthropic 协议）', protocol: 'anthropic', baseUrl: 'https://api.minimaxi.com/anthropic', models: ['MiniMax-M4', 'MiniMax-M3.1-Flash', 'MiniMax-M3'] },
+  { label: 'MiniMax（国内 · OpenAI 兼容）', protocol: 'openai', baseUrl: 'https://api.minimaxi.com/v1', models: ['MiniMax-M4', 'MiniMax-M3.1-Flash', 'MiniMax-M3'] },
+  { label: 'MiniMax（国际 · OpenAI 兼容）', protocol: 'openai', baseUrl: 'https://api.minimax.io/v1', models: ['MiniMax-M4', 'MiniMax-M3.1-Flash', 'MiniMax-M3'] },
+  { label: 'MiniMax（国内新域名 · Anthropic 协议）', protocol: 'anthropic', baseUrl: 'https://api.minimax.cn/anthropic', models: ['MiniMax-M4', 'MiniMax-M3.1-Flash', 'MiniMax-M3'] },
+  { label: 'MiniMax（国内新域名 · OpenAI 兼容）', protocol: 'openai', baseUrl: 'https://api.minimax.cn/v1', models: ['MiniMax-M4', 'MiniMax-M3.1-Flash', 'MiniMax-M3'] },
   { label: 'DeepSeek', protocol: 'openai', baseUrl: 'https://api.deepseek.com/v1', models: ['deepseek-chat', 'deepseek-reasoner'] },
   { label: 'Moonshot（Kimi）', protocol: 'openai', baseUrl: 'https://api.moonshot.cn/v1', models: [] },
   { label: '智谱 GLM', protocol: 'openai', baseUrl: 'https://open.bigmodel.cn/api/paas/v4', models: [] },
@@ -120,8 +122,3 @@ export const SUGGEST_SYSTEM = `你是网页阅读助手。用户会给你一段�
 export const QUERY_SYSTEM = `你是检索助手。用户会给你一段网页原文和一个问题。
 请生成 1 到 3 个用于搜索引擎的查询词，用来核对这段内容涉及的事实。
 只输出一个 JSON 数组，元素是字符串，不要任何解释。`;
-
-export const PRICES: Record<string, { input: number; output: number }> = {
-  'MiniMax-M3.1-Flash': { input: 1.0, output: 4.0 },
-  'MiniMax-M3': { input: 2.1, output: 8.4 },
-};

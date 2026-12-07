@@ -1,9 +1,17 @@
+import { renderMarkdown } from '../shared/markdown.ts';
 import type { DeepCard, SearchSource } from '../shared/types.ts';
 
 function el(doc: Document, tag: string, cls?: string, text?: string): HTMLElement {
   const node = doc.createElement(tag);
   if (cls) node.className = cls;
   if (text !== undefined) node.textContent = text;
+  return node;
+}
+
+/** 把一段 Markdown 渲染进一个带 md 类名的块级容器。 */
+function md(doc: Document, text: string): HTMLElement {
+  const node = el(doc, 'div', 'md');
+  node.appendChild(renderMarkdown(doc, text));
   return node;
 }
 
@@ -22,15 +30,17 @@ export function renderDeepCard(
   onAsk: (question?: string) => void,
   onClose: () => void,
   cached = false,
+  modelLabel = '',
 ): HTMLDivElement {
   const card = el(doc, 'div', 'bt-deep-card') as HTMLDivElement;
   card.dataset.btState = 'done';
   const head = el(doc, 'div', 'bt-deep-head');
-  const meta = cached
+  const state = cached
     ? `已缓存 · 直接显示 · ${sources.length} 个来源`
     : webUsed
       ? `已联网核对 · ${sources.length} 个来源`
       : '未联网核对';
+  const meta = [modelLabel, state].filter(Boolean).join(' · ');
   const close = el(doc, 'button', 'bt-deep-close', '收起') as HTMLButtonElement;
   close.type = 'button';
   close.addEventListener('click', onClose);
@@ -38,20 +48,24 @@ export function renderDeepCard(
   card.appendChild(head);
 
   card.appendChild(el(doc, 'h4', undefined, '一句话结论'));
-  card.appendChild(el(doc, 'p', undefined, deep.one));
+  card.appendChild(md(doc, deep.one));
   if (deep.terms.length) {
     card.appendChild(el(doc, 'h4', undefined, '术语'));
     const ul = el(doc, 'ul');
-    for (const t of deep.terms) ul.appendChild(el(doc, 'li', undefined, t));
+    for (const t of deep.terms) {
+      const li = el(doc, 'li', 'md');
+      li.appendChild(renderMarkdown(doc, t));
+      ul.appendChild(li);
+    }
     card.appendChild(ul);
   }
   if (deep.background) {
     card.appendChild(el(doc, 'h4', undefined, '行业背景'));
-    card.appendChild(el(doc, 'p', undefined, deep.background));
+    card.appendChild(md(doc, deep.background));
   }
   if (deep.procurement) {
     card.appendChild(el(doc, 'h4', undefined, '对采购的启示'));
-    card.appendChild(el(doc, 'p', undefined, deep.procurement));
+    card.appendChild(md(doc, deep.procurement));
   }
   if (sources.length) {
     card.appendChild(el(doc, 'h4', undefined, '来源'));

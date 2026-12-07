@@ -52,25 +52,37 @@
           <button id="syncModels" type="button" class="ghost">同步官方模型列表</button>
           <span id="syncStatus" class="status"></span>
         </div>
-        <small style="display:block;margin:6px 0 10px">调用当前配置的 <code>GET {基址}/models</code>，结果缓存到本机；三个功能的模型下拉共用这份列表，也可以手动输入。</small>
-        <datalist id="models"></datalist>
+        <small style="display:block;margin:6px 0 10px">调用当前配置的 <code>GET {基址}/models</code>，结果缓存到本机；三个功能的模型下拉共用这份列表，选「自定义…」可手动输入。</small>
+        <details id="syncedPanel" class="models-panel">
+          <summary>查看已同步的模型</summary>
+          <ul id="syncedList" class="chips"></ul>
+        </details>
         <div class="feat">
           <span class="name">翻译</span>
-          <input id="modelTranslate" type="text" list="models" spellcheck="false" />
+          <div class="modelcell">
+            <select id="modelTranslate"></select>
+            <input id="modelTranslateCustom" type="text" spellcheck="false" hidden />
+          </div>
           <select id="effortTranslate"></select>
           <span></span>
           <span class="hint">页面双语对照，按视口逐步翻译。</span>
         </div>
         <div class="feat">
           <span class="name">追问</span>
-          <input id="modelAsk" type="text" list="models" spellcheck="false" />
+          <div class="modelcell">
+            <select id="modelAsk"></select>
+            <input id="modelAskCustom" type="text" spellcheck="false" hidden />
+          </div>
           <select id="effortAsk"></select>
           <label class="switch"><input id="webAsk" type="checkbox" /> 联网核对</label>
           <span class="hint">选中文字后浮出的工具条 → 右侧抽屉，多轮对话。默认快速档。</span>
         </div>
         <div class="feat">
           <span class="name">深读</span>
-          <input id="modelDeep" type="text" list="models" spellcheck="false" />
+          <div class="modelcell">
+            <select id="modelDeep"></select>
+            <input id="modelDeepCustom" type="text" spellcheck="false" hidden />
+          </div>
           <select id="effortDeep"></select>
           <label class="switch"><input id="webDeep" type="checkbox" /> 联网核对</label>
           <span class="hint">译文块右上角「深读」→ 段落下方结构化卡片。默认最高档。</span>
@@ -111,6 +123,8 @@
           <div><dt>输出 token（含思考）</dt><dd id="uCompletion">0</dd></div>
           <div><dt>估算费用</dt><dd id="uCost">¥0.00</dd></div>
         </dl>
+        <ul id="usageByModel" class="list"></ul>
+        <small id="usageNote" class="status"></small>
         <div class="row">
           <button id="clearCache" type="button" class="ghost">清除翻译缓存</button>
           <button id="clearKey" type="button" class="ghost danger">清除当前配置的 API Key</button>

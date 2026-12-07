@@ -1,4 +1,5 @@
 import { DEFAULT_SETTINGS, LIMITS, PROVIDER_PRESETS, defaultProfile } from '../shared/constants.ts';
+import { effortOptions } from '../shared/models.ts';
 import type { ApiProfile, ApiProtocol, DisplayMode, FeatureKey, FeatureModel, ReasoningEffort, Settings, WidgetPosition } from '../shared/types.ts';
 
 const $ = <T extends HTMLElement>(id: string): T => document.getElementById(id) as T;
@@ -13,14 +14,11 @@ const FEATURE_IDS: Record<FeatureKey, { model: string; effort: string; web?: str
   deep: { model: 'modelDeep', effort: 'effortDeep', web: 'webDeep' },
 };
 
+const CUSTOM = '__custom__';
+let modelOptions: string[] = [];
+
 function current(): ApiProfile {
   return profiles.find((p) => p.id === activeId) ?? profiles[0]!;
-}
-
-function effortOptions(model: string): Array<[ReasoningEffort, string]> {
-  if (/m3\.1/i.test(model)) return [['low', '低'], ['medium', '中'], ['high', '高'], ['xhigh', '很高'], ['max', '最高']];
-  if (/(^|[-_])m3$/i.test(model)) return [['off', '关闭'], ['max', '自适应']];
-  return [['medium', '不适用（该模型不支持思考参数）']];
 }
 
 function setStatus(text: string, kind: 'ok' | 'err' | '' = ''): void {
@@ -61,13 +59,58 @@ function renderPresets(): void {
   });
 }
 
-function fillModels(models: string[]): void {
-  const datalist = $<HTMLDataListElement>('models');
-  datalist.textContent = '';
-  for (const id of models) {
+/** 模型下拉：列出全部已同步模型；当前值不在列表里时补进去；末尾给「自定义…」。 */
+function fillModelSelect(selectId: string, value: string): void {
+  const select = $<HTMLSelectElement>(selectId);
+  const custom = $<HTMLInputElement>(`${selectId}Custom`);
+  const list = [...modelOptions];
+  if (value && !list.includes(value)) list.unshift(value);
+  select.textContent = '';
+  for (const id of list) {
     const opt = document.createElement('option');
     opt.value = id;
-    datalist.appendChild(opt);
+    opt.textContent = id;
+    select.appendChild(opt);
+  }
+  const customOpt = document.createElement('option');
+  customOpt.value = CUSTOM;
+  customOpt.textContent = '自定义…';
+  select.appendChild(customOpt);
+  const isCustom = !value || !list.includes(value);
+  select.value = isCustom ? CUSTOM : value;
+  custom.hidden = !isCustom;
+  custom.value = isCustom ? value : '';
+}
+
+function readModel(selectId: string): string {
+  const select = $<HTMLSelectElement>(selectId);
+  if (select.value === CUSTOM) return $<HTMLInputElement>(`${selectId}Custom`).value.trim();
+  return select.value;
+}
+
+function fillModels(models: string[]): void {
+  modelOptions = [...models];
+  for (const key of ['translate', 'ask', 'deep'] as const) {
+    const ids = FEATURE_IDS[key];
+    fillModelSelect(ids.model, readModel(ids.model));
+  }
+  renderSyncedList();
+}
+
+function renderSyncedList(): void {
+  const list = $<HTMLUListElement>('syncedList');
+  list.textContent = '';
+  if (!modelOptions.length) {
+    const li = document.createElement('li');
+    li.className = 'empty';
+    li.textContent = '尚未同步';
+    list.appendChild(li);
+    return;
+  }
+  for (const id of modelOptions) {
+    const li = document.createElement('li');
+    li.textContent = id;
+    list.appendChild(li);
   }
 }
 
@@ -120,7 +163,7 @@ function readFeatures(): Record<FeatureKey, FeatureModel> {
   const out = {} as Record<FeatureKey, FeatureModel>;
   for (const key of ['translate', 'ask', 'deep'] as const) {
     const ids = FEATURE_IDS[key];
-    const model = $<HTMLInputElement>(ids.model).value.trim() || defaultProfile().model;
+    const model = readModel(ids.model) || defaultProfile().model;
     const options = effortOptions(model);
     const selected = $<HTMLSelectElement>(ids.effort).value as ReasoningEffort;
     out[key] = {
@@ -136,7 +179,7 @@ function loadFeatures(): void {
   for (const key of ['translate', 'ask', 'deep'] as const) {
     const ids = FEATURE_IDS[key];
     const f = features[key];
-    $<HTMLInputElement>(ids.model).value = f.model;
+    fillModelSelect(ids.model, f.model);
     fillEffort(ids.effort, f.model, f.reasoningEffort);
     if (ids.web) $<HTMLInputElement>(ids.web).checked = f.web;
   }
@@ -254,13 +297,38 @@ async function refreshLists(): Promise<void> {
 
 async function refreshUsage(): Promise<void> {
   const usage = (await chrome.runtime.sendMessage({ type: 'get-usage' })) as
-    | { requests: number; promptTokens: number; completionTokens: number; estimatedCost: number }
+    | {
+        requests: number;
+        promptTokens: number;
+        completionTokens: number;
+        estimatedCost: number;
+        unpricedModels: string[];
+        priced: boolean;
+        byModel: Record<string, { requests: number; promptTokens: number; completionTokens: number }>;
+      }
     | undefined;
   if (!usage) return;
   $('uRequests').textContent = String(usage.requests);
   $('uPrompt').textContent = usage.promptTokens.toLocaleString('zh-CN');
   $('uCompletion').textContent = usage.completionTokens.toLocaleString('zh-CN');
-  $('uCost').textContent = `¥${usage.estimatedCost.toFixed(2)}`;
+  $('uCost').textContent = usage.priced ? `¥${usage.estimatedCost.toFixed(2)}` : '—';
+  const list = $<HTMLUListElement>('usageByModel');
+  list.textContent = '';
+  for (const [model, u] of Object.entries(usage.byModel)) {
+    const li = document.createElement('li');
+    const span = document.createElement('span');
+    span.textContent = `${model} · ${u.requests} 次 · 输入 ${u.promptTokens.toLocaleString('zh-CN')} · 输出 ${u.completionTokens.toLocaleString('zh-CN')}`;
+    const cost = document.createElement('span');
+    cost.className = 'status';
+    cost.textContent = usage.unpricedModels.includes(model) ? '未计价' : '';
+    li.append(span, cost);
+    list.appendChild(li);
+  }
+  $('usageNote').textContent = !usage.priced
+    ? '旧记录没有按模型分桶，费用无法估算；清零后按模型计价。'
+    : usage.unpricedModels.length
+      ? `以下模型没有价目，未计入费用：${usage.unpricedModels.join('、')}`
+      : '';
 }
 
 async function init(): Promise<void> {
@@ -268,11 +336,12 @@ async function init(): Promise<void> {
   profiles = s.profiles.length ? s.profiles : [defaultProfile()];
   activeId = profiles.some((p) => p.id === s.activeProfileId) ? s.activeProfileId : profiles[0]!.id;
   features = s.features;
+  modelOptions = [...(s.modelList?.models ?? presetFor(current().baseUrl)?.models ?? [])];
   renderProfileSelect();
   renderPresets();
   loadProfileToForm();
   loadFeatures();
-  fillModels(s.modelList?.models ?? presetFor(current().baseUrl)?.models ?? []);
+  renderSyncedList();
   $('syncStatus').textContent = s.modelList ? `已同步 ${s.modelList.models.length} 个模型 · ${new Date(s.modelList.syncedAt).toLocaleString('zh-CN', { hour12: false })}` : '尚未同步';
   $<HTMLInputElement>('tavilyKey').value = s.tavilyKey;
   $<HTMLSelectElement>('displayMode').value = s.displayMode;
@@ -320,9 +389,16 @@ async function init(): Promise<void> {
   });
   for (const key of ['translate', 'ask', 'deep'] as const) {
     const ids = FEATURE_IDS[key];
-    const onModel = () => fillEffort(ids.effort, $<HTMLInputElement>(ids.model).value.trim(), $<HTMLSelectElement>(ids.effort).value as ReasoningEffort);
-    $(ids.model).addEventListener('change', onModel);
-    $(ids.model).addEventListener('input', onModel);
+    const select = $<HTMLSelectElement>(ids.model);
+    const custom = $<HTMLInputElement>(`${ids.model}Custom`);
+    const onModel = () => fillEffort(ids.effort, readModel(ids.model), $<HTMLSelectElement>(ids.effort).value as ReasoningEffort);
+    select.addEventListener('change', () => {
+      custom.hidden = select.value !== CUSTOM;
+      if (select.value === CUSTOM) custom.focus();
+      onModel();
+    });
+    custom.addEventListener('change', onModel);
+    custom.addEventListener('input', onModel);
   }
 
   $('save').addEventListener('click', async () => {

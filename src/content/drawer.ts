@@ -1,7 +1,10 @@
+import { renderMarkdown } from '../shared/markdown.ts';
 import type { SearchSource } from '../shared/types.ts';
 
 export interface DrawerCallbacks {
   onSend(question: string): void;
+  /** 生成中点「停止」 */
+  onStop?(): void;
   onWebChange(on: boolean): void;
   onOpenSettings(): void;
   onOpenChange?(open: boolean): void;
@@ -24,6 +27,14 @@ export interface DrawerOpenOptions {
 interface Turn {
   role: 'user' | 'assistant';
   text: string;
+  thinking?: string;
+  /** 思考块是否展开；undefined 视为展开 */
+  thinkOpen?: boolean;
+  /** 是否还由程序自动收起思考块；用户手动点过标题后置为 false */
+  thinkAuto?: boolean;
+  phase?: 'queries' | 'search' | 'thinking' | 'answer';
+  streaming?: boolean;
+  stopped?: boolean;
   sources?: SearchSource[];
   webUsed?: boolean;
 }
@@ -42,6 +53,11 @@ interface Session {
 
 const SIDE_LIMIT = 5;
 const FALLBACK_GHOST = '解释这段内容的含义，并说明它对我方采购选型意味着什么';
+const PHASE_TEXT: Record<string, string> = {
+  queries: '正在生成检索词…',
+  search: '正在联网检索…',
+  thinking: '思考中…',
+};
 
 const CSS = `
 :host { all: initial; }
@@ -100,6 +116,28 @@ textarea:focus { outline: 2px solid #3b6fd4; outline-offset: 1px; }
 kbd { font: 10.5px/1 ui-monospace, SFMono-Regular, Menlo, monospace; background: #f1f3f5; border: 1px solid #dfe3e8; border-bottom-width: 2px; border-radius: 5px; padding: 3px 4px; color: #4b5563; }
 .send { height: 34px; padding: 0 14px; border-radius: 8px; border: 0; background: #3b6fd4; color: #fff; font: inherit; font-weight: 600; cursor: pointer; }
 .send:disabled { opacity: .5; cursor: default; }
+.send.stop { background: #c0392b; }
+.msg.a .md { white-space: normal; }
+.msg.a .md > :first-child { margin-top: 0; }
+.msg.a .md > :last-child { margin-bottom: 0; }
+.msg.a .md p { margin: 6px 0; }
+.msg.a .md ul, .msg.a .md ol { margin: 6px 0; padding-left: 20px; }
+.msg.a .md li { margin: 2px 0; }
+.msg.a .md code { font: 12.5px/1.5 ui-monospace, SFMono-Regular, Menlo, monospace; background: #eceef1; border-radius: 4px; padding: 1px 4px; }
+.msg.a .md pre { margin: 6px 0; padding: 8px 10px; background: #eceef1; border-radius: 8px; overflow: auto; }
+.msg.a .md pre code { background: transparent; padding: 0; }
+.msg.a .md blockquote { margin: 6px 0; padding: 2px 10px; border-left: 3px solid #d5d9df; color: #4b5563; }
+.msg.a .md a { color: #3b6fd4; }
+.msg.a .md h1, .msg.a .md h2, .msg.a .md h3, .msg.a .md h4, .msg.a .md h5, .msg.a .md h6 { margin: 10px 0 4px; font-size: 14px; font-weight: 600; }
+.msg.a .md hr { border: 0; border-top: 1px solid #e3e6ea; margin: 8px 0; }
+.msg.a .md table { border-collapse: collapse; margin: 6px 0; font-size: 13px; }
+.msg.a .md th, .msg.a .md td { border: 1px solid #e3e6ea; padding: 4px 8px; }
+.msg.a .md th { background: #f0f2f5; }
+.status { font-size: 12px; color: #6b7280; padding: 2px 0 6px; }
+.think { margin: 2px 0 8px; border: 1px solid #e3e6ea; border-radius: 8px; background: #f7f8fa; }
+.think-head { display: block; width: 100%; text-align: left; padding: 6px 10px; border: 0; background: transparent; font: inherit; font-size: 12px; color: #6b7280; cursor: pointer; }
+.think-body { padding: 0 10px 8px; font-size: 12px; line-height: 1.6; color: #6b7280; white-space: pre-wrap; word-break: break-word; }
+.stopped { margin-top: 6px; font-size: 12px; color: #9aa3ad; }
 @media (prefers-color-scheme: dark) {
   .panel { background: #1e2125; color: #e3e5e8; border-left-color: #2f343a; }
   .side { background: #191c20; border-right-color: #2f343a; }
@@ -113,6 +151,12 @@ kbd { font: 10.5px/1 ui-monospace, SFMono-Regular, Menlo, monospace; background:
   textarea { border-color: #2f343a; }
   kbd { background: #262a2f; border-color: #3a4047; color: #cfd4da; }
   .ghost .pill { background: #24304a; }
+  .think { background: #262a2f; border-color: #3a4047; }
+  .think-head, .think-body { color: #9aa3ad; }
+  .msg.a .md code, .msg.a .md pre { background: #2f343a; }
+  .msg.a .md th { background: #2f343a; }
+  .msg.a .md th, .msg.a .md td { border-color: #3a4047; }
+  .msg.a .md blockquote { border-left-color: #3a4047; color: #9aa3ad; }
 }
 `;
 
@@ -136,6 +180,8 @@ export class Drawer {
   private current: Session | null = null;
   private expanded = false;
   private seq = 1;
+  private liveSessionId = -1;
+  private liveEl: HTMLElement | null = null;
 
   constructor(doc: Document, cb: DrawerCallbacks) {
     this.doc = doc;
@@ -245,7 +291,10 @@ export class Drawer {
     this.sendBtn.className = 'send';
     this.sendBtn.type = 'button';
     this.sendBtn.textContent = '发送';
-    this.sendBtn.addEventListener('click', () => this.submit());
+    this.sendBtn.addEventListener('click', () => {
+      if (this.current?.busy) this.cb.onStop?.();
+      else this.submit();
+    });
     crow.append(hint, this.sendBtn);
     composer.append(wrap, crow);
 
@@ -303,6 +352,15 @@ export class Drawer {
     this.doc.defaultView?.setTimeout(() => this.input.focus(), 240);
   }
 
+  /** 设置变更或回答返回后，用真实使用的模型与档位刷新标签。 */
+  setModelLabel(label: string): void {
+    this.modelTag.textContent = label;
+  }
+
+  setWeb(on: boolean): void {
+    this.web.checked = on;
+  }
+
   close(): void {
     this.panel.classList.remove('open');
     this.cb.onOpenChange?.(false);
@@ -344,22 +402,115 @@ export class Drawer {
     return s.id;
   }
 
-  appendAnswer(sessionId: number, answer: string, sources: SearchSource[], webUsed: boolean, followups: string[]): void {
+  /** 问题发出后立刻插入一条空的回答轮次，后续增量都落在它上面。 */
+  beginAnswer(sessionId: number): void {
     const s = this.sessions.find((x) => x.id === sessionId);
     if (!s) return;
-    s.turns.push({ role: 'assistant', text: answer, sources, webUsed });
+    s.turns.push({ role: 'assistant', text: '', streaming: true });
+    s.busy = true;
+    s.suggesting = false;
+    if (s !== this.current) return;
+    this.renderMain();
+    this.liveSessionId = sessionId;
+    this.liveEl = this.thread.lastElementChild as HTMLElement | null;
+  }
+
+  setPhase(sessionId: number, phase: 'queries' | 'search' | 'thinking' | 'answer'): void {
+    const t = this.lastTurn(sessionId);
+    if (!t) return;
+    t.phase = phase;
+    this.renderLive();
+  }
+
+  appendThinking(sessionId: number, delta: string): void {
+    const t = this.lastTurn(sessionId);
+    if (!t) return;
+    t.thinking = (t.thinking ?? '') + delta;
+    this.renderLive();
+  }
+
+  appendText(sessionId: number, delta: string): void {
+    const t = this.lastTurn(sessionId);
+    if (!t) return;
+    const first = !t.text;
+    t.text += delta;
+    // 正文开始输出：思考块自动收起；用户手动操作过就不再自动处理
+    if (first && t.thinking && t.thinkAuto !== false && t.thinkOpen !== false) t.thinkOpen = false;
+    this.renderLive();
+  }
+
+  finishAnswer(sessionId: number, r: { answer: string; sources: SearchSource[]; webUsed: boolean; followups: string[] }): void {
+    const s = this.sessions.find((x) => x.id === sessionId);
+    const t = this.lastTurn(sessionId);
+    if (!s || !t) return;
+    t.text = r.answer;
+    t.sources = r.sources;
+    t.webUsed = r.webUsed;
+    t.streaming = false;
+    t.phase = undefined;
     s.busy = false;
     s.suggesting = false;
-    s.suggestions = followups.map((q) => q.trim()).filter(Boolean).slice(0, 3);
+    s.suggestions = r.followups.map((q) => q.trim()).filter(Boolean).slice(0, 3);
     s.index = 0;
-    if (s === this.current) this.renderMain();
+    this.renderLive();
+    this.renderGhost();
+    this.renderSend();
+  }
+
+  stopAnswer(sessionId: number): void {
+    const s = this.sessions.find((x) => x.id === sessionId);
+    const t = this.lastTurn(sessionId);
+    if (!s || !t) return;
+    t.streaming = false;
+    t.stopped = true;
+    t.phase = undefined;
+    s.busy = false;
+    s.suggesting = false;
+    this.renderLive();
+    this.renderGhost();
+    this.renderSend();
+  }
+
+  private lastTurn(sessionId: number): Turn | undefined {
+    const s = this.sessions.find((x) => x.id === sessionId);
+    const t = s?.turns[s.turns.length - 1];
+    return t && t.role === 'assistant' ? t : undefined;
+  }
+
+  /** 原地替换某一轮的 DOM；如果是正在流式的那一轮，同步更新流式引用。 */
+  private refreshTurnEl(node: HTMLElement, t: Turn): void {
+    const fresh = this.renderTurn(t);
+    node.replaceWith(fresh);
+    if (this.liveEl === node) this.liveEl = fresh;
+  }
+
+  /** 只重绘当前流式那一轮，不动历史轮次。 */
+  private renderLive(): void {
+    if (this.liveSessionId < 0 || !this.liveEl) return;
+    const s = this.sessions.find((x) => x.id === this.liveSessionId);
+    const t = s ? this.lastTurn(this.liveSessionId) : undefined;
+    if (!s || !t || s !== this.current) return;
+    const fresh = this.renderTurn(t);
+    this.liveEl.replaceWith(fresh);
+    this.liveEl = fresh;
+    this.thread.scrollTop = this.thread.scrollHeight;
   }
 
   appendError(sessionId: number, message: string): void {
     const s = this.sessions.find((x) => x.id === sessionId);
     if (!s) return;
     s.busy = false;
+    const last = s.turns[s.turns.length - 1];
+    if (last && last.role === 'assistant' && last.streaming) {
+      // 流式失败：空白的回答轮次直接去掉，已有内容只收尾状态
+      if (!last.text.trim() && !last.thinking) s.turns.pop();
+      else {
+        last.streaming = false;
+        last.phase = undefined;
+      }
+    }
     if (s !== this.current) return;
+    this.renderMain();
     const el = this.doc.createElement('div');
     el.className = 'msg err';
     el.textContent = message;
@@ -462,14 +613,18 @@ export class Drawer {
       for (const t of s.turns) this.thread.appendChild(this.renderTurn(t));
       this.thread.scrollTop = this.thread.scrollHeight;
     }
+    // 整段重绘后流式引用失效，等下一次 beginAnswer 重新建立
+    this.liveSessionId = -1;
+    this.liveEl = null;
     this.renderGhost();
     this.renderSend();
   }
 
   private renderSend(): void {
     const busy = Boolean(this.current?.busy);
-    this.sendBtn.disabled = busy;
-    this.sendBtn.textContent = busy ? '生成中…' : '发送';
+    this.sendBtn.disabled = false;
+    this.sendBtn.textContent = busy ? '停止' : '发送';
+    this.sendBtn.classList.toggle('stop', busy);
   }
 
   private renderTurn(t: Turn): HTMLElement {
@@ -479,13 +634,47 @@ export class Drawer {
       el.textContent = t.text;
       return el;
     }
+    if (t.streaming && t.phase && t.phase !== 'answer' && !t.text) {
+      const st = this.doc.createElement('div');
+      st.className = 'status';
+      st.textContent = PHASE_TEXT[t.phase] ?? '';
+      el.appendChild(st);
+    }
+    if (t.thinking) {
+      const box = this.doc.createElement('div');
+      box.className = 'think';
+      const open = t.thinkOpen !== false;
+      const head = this.doc.createElement('button');
+      head.type = 'button';
+      head.className = 'think-head';
+      head.textContent = open ? '思考' : '思考（已收起）';
+      const thinkBody = this.doc.createElement('div');
+      thinkBody.className = 'think-body';
+      thinkBody.textContent = t.thinking;
+      thinkBody.hidden = !open;
+      head.addEventListener('click', () => {
+        t.thinkAuto = false;
+        t.thinkOpen = !open;
+        const turnEl = box.closest('.msg') as HTMLElement | null;
+        if (turnEl) this.refreshTurnEl(turnEl, t);
+      });
+      box.append(head, thinkBody);
+      el.appendChild(box);
+    }
     const badge = this.doc.createElement('span');
     badge.className = 'badge';
     const sources = t.sources ?? [];
     badge.textContent = t.webUsed ? '已联网核对 · ' + sources.length + ' 个来源' : '仅基于原文与模型知识，未联网核对';
     const body = this.doc.createElement('div');
-    body.textContent = t.text;
+    body.className = 'md';
+    body.appendChild(renderMarkdown(this.doc, t.text));
     el.append(badge, body);
+    if (t.stopped) {
+      const note = this.doc.createElement('div');
+      note.className = 'stopped';
+      note.textContent = '已停止';
+      el.appendChild(note);
+    }
     if (sources.length) {
       const box = this.doc.createElement('div');
       box.className = 'sources';

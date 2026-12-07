@@ -7,7 +7,11 @@ export interface MockServer {
   readonly requests: number;
   /** 每次翻译请求带上去的原文数组，按到达顺序记录。 */
   readonly batches: string[][];
+  /** 每次模型请求的原始请求体，按到达顺序记录（用来断言多轮历史）。 */
+  readonly askBodies: string[];
   setMode(mode: 'ok' | 'unauthorized'): void;
+  /** 流式返回的节奏：fast 立刻写完，slow 每帧间隔 400ms（给「停止」用例留时间） */
+  setStreamMode(mode: 'fast' | 'slow'): void;
   close(): Promise<void>;
 }
 
@@ -33,7 +37,7 @@ const DICT: Record<string, string> = {
 const translate = (text: string): string => DICT[text] ?? '这是一段测试用的中文译文。';
 
 export async function startMockServer(): Promise<MockServer> {
-  const state = { requests: 0, mode: 'ok' as 'ok' | 'unauthorized', batches: [] as string[][] };
+  const state = { requests: 0, mode: 'ok' as 'ok' | 'unauthorized', batches: [] as string[][], askBodies: [] as string[], streamMode: 'fast' as 'fast' | 'slow' };
   const server = http.createServer((req, res) => {
     const chunks: Buffer[] = [];
     req.on('data', (c: Buffer) => chunks.push(c));
@@ -51,6 +55,7 @@ export async function startMockServer(): Promise<MockServer> {
       }
       if (req.method === 'POST' && (url === '/v1/messages' || url === '/v1/chat/completions')) {
         state.requests++;
+        state.askBodies.push(JSON.stringify(body));
         if (state.mode === 'unauthorized') {
           res.statusCode = 401;
           res.end(JSON.stringify({ error: { type: 'authentication_error', message: 'unauthorized' } }));
@@ -65,12 +70,64 @@ export async function startMockServer(): Promise<MockServer> {
         if (system.includes('最值得追问的问题')) text = JSON.stringify(['建议问题一？', '建议问题二？', '建议问题三？']);
         else if (system.includes('查询词')) text = JSON.stringify(['核对查询词']);
         else if (system.includes('解读成一个 JSON 对象')) {
-          text = JSON.stringify({ one: '这是一段测试结论', terms: ['术语一：解释'], background: '测试背景', procurement: '测试启示', questions: ['追问一？', '追问二？'] });
-        } else if (system.includes('网页阅读助手')) text = '这是测试回答 [1]\nFOLLOWUPS: ["后续问题一？","后续问题二？"]';
+          text = JSON.stringify({
+            one: '这是一段**测试**结论',
+            terms: ['术语一：解释 `缩写`'],
+            background: '测试背景',
+            procurement: '测试启示',
+            questions: ['追问一？', '追问二？'],
+          });
+        } else if (system.includes('网页阅读助手')) {
+          text = [
+            '这是测试回答 [1]',
+            '',
+            '- 要点一',
+            '- 要点二',
+            '',
+            '**重点** 与 `code`',
+            '',
+            '| 列 | 值 |',
+            '| --- | --- |',
+            '| a | 1 |',
+            '',
+            'FOLLOWUPS: ["后续问题一？","后续问题二？"]',
+          ].join('\n');
+        }
         else {
           const items = JSON.parse(userText) as string[];
           state.batches.push(items);
           text = JSON.stringify(items.map(translate));
+        }
+        if (body.stream === true) {
+          res.setHeader('Content-Type', 'text/event-stream');
+          const half = Math.max(1, Math.ceil(text.length / 2));
+          const parts = [text.slice(0, half), text.slice(half)];
+          const frames = anthropic
+            ? [
+                `data: ${JSON.stringify({ type: 'message_start', message: { usage: { input_tokens: 10, output_tokens: 0 } } })}\n\n`,
+                `data: ${JSON.stringify({ type: 'content_block_delta', delta: { type: 'thinking_delta', thinking: '先想一下' } })}\n\n`,
+                ...parts.map((p) => `data: ${JSON.stringify({ type: 'content_block_delta', delta: { type: 'text_delta', text: p } })}\n\n`),
+                `data: ${JSON.stringify({ type: 'message_delta', delta: { stop_reason: 'end_turn' }, usage: { output_tokens: 10 } })}\n\n`,
+                'data: {"type":"message_stop"}\n\n',
+              ]
+            : [
+                `data: ${JSON.stringify({ choices: [{ delta: { reasoning_content: '先想一下' } }] })}\n\n`,
+                ...parts.map((p) => `data: ${JSON.stringify({ choices: [{ delta: { content: p } }] })}\n\n`),
+                `data: ${JSON.stringify({ choices: [{ delta: {}, finish_reason: 'stop' }], usage: { prompt_tokens: 10, completion_tokens: 10 } })}\n\n`,
+                'data: [DONE]\n\n',
+              ];
+          // 慢速模式：每帧间隔 1 秒，给「停止」与「手动折叠思考块」的用例留出稳定的操作窗口
+          const gap = state.streamMode === 'slow' ? 1000 : 0;
+          void (async () => {
+            for (const frame of frames) {
+              // 客户端中止后连接已断，别再往里写
+              if (res.writableEnded || res.destroyed) return;
+              res.write(frame);
+              if (gap) await new Promise((r) => setTimeout(r, gap));
+            }
+            if (!res.writableEnded && !res.destroyed) res.end();
+          })();
+          return;
         }
         const usage = anthropic ? { input_tokens: 10, output_tokens: 10 } : { prompt_tokens: 10, completion_tokens: 10 };
         res.end(
@@ -98,8 +155,14 @@ export async function startMockServer(): Promise<MockServer> {
     get batches() {
       return state.batches;
     },
+    get askBodies() {
+      return state.askBodies;
+    },
     setMode(mode) {
       state.mode = mode;
+    },
+    setStreamMode(mode) {
+      state.streamMode = mode;
     },
     close: () => new Promise<void>((resolve) => server.close(() => resolve())),
   };

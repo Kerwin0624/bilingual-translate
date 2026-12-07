@@ -133,6 +133,20 @@ test('深读：解析成结构化卡片', async () => {
   assert.equal(res.answer, '一句话');
 });
 
+test('ask：返回实际使用的模型与档位', async () => {
+  installFakeChrome();
+  const res = await ask(
+    { feature: 'ask', context: 'ctx', question: 'q' },
+    {
+      fetch: (async () => jsonResponse({ content: [{ type: 'text', text: '回答正文' }], usage: { input_tokens: 1, output_tokens: 2 } })) as unknown as typeof fetch,
+      getSettings: async () => settingsWith({}, { ask: { model: 'MiniMax-M4', reasoningEffort: 'high', web: false } }),
+    },
+  );
+  assert.equal(res.ok, true);
+  assert.equal(res.model, 'MiniMax-M4');
+  assert.equal(res.effort, 'high');
+});
+
 test('未设置 Key：返回错误', async () => {
   installFakeChrome();
   const res = await ask(
