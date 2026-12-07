@@ -62,6 +62,23 @@ test('追问：生成中点停止，保留已输出内容', async ({ context, mo
   mock.setStreamMode('fast');
 });
 
+test('多轮追问：第二轮请求带上第一轮的问答', async ({ context, mock }) => {
+  const page = await openArticle(context);
+  await openAsk(page);
+  await page.locator('#bt-drawer-host textarea').fill('第一问');
+  await page.locator('#bt-drawer-host textarea').press('Enter');
+  await expect(page.locator('#bt-drawer-host .msg.a')).toContainText('这是测试回答');
+  await page.locator('#bt-drawer-host textarea').fill('第二问');
+  await page.locator('#bt-drawer-host textarea').press('Enter');
+  await expect(page.locator('#bt-drawer-host .msg.a')).toHaveCount(2);
+  // 等这一轮答完（按钮从「停止」回到「发送」）再取最后一次请求体：联网核对时最后一条才是回答请求
+  await expect(page.locator('#bt-drawer-host .send')).toHaveText('发送');
+  const last = mock.askBodies[mock.askBodies.length - 1] ?? '';
+  expect(last).toContain('第一问');
+  expect(last).toContain('这是测试回答');
+  expect(last).toContain('第二问');
+});
+
 test('追问：思考块可折叠', async ({ context }) => {
   const page = await openArticle(context);
   await openAsk(page);

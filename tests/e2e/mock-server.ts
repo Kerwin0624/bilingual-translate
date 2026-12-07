@@ -7,6 +7,8 @@ export interface MockServer {
   readonly requests: number;
   /** 每次翻译请求带上去的原文数组，按到达顺序记录。 */
   readonly batches: string[][];
+  /** 每次模型请求的原始请求体，按到达顺序记录（用来断言多轮历史）。 */
+  readonly askBodies: string[];
   setMode(mode: 'ok' | 'unauthorized'): void;
   /** 流式返回的节奏：fast 立刻写完，slow 每帧间隔 400ms（给「停止」用例留时间） */
   setStreamMode(mode: 'fast' | 'slow'): void;
@@ -35,7 +37,7 @@ const DICT: Record<string, string> = {
 const translate = (text: string): string => DICT[text] ?? '这是一段测试用的中文译文。';
 
 export async function startMockServer(): Promise<MockServer> {
-  const state = { requests: 0, mode: 'ok' as 'ok' | 'unauthorized', batches: [] as string[][], streamMode: 'fast' as 'fast' | 'slow' };
+  const state = { requests: 0, mode: 'ok' as 'ok' | 'unauthorized', batches: [] as string[][], askBodies: [] as string[], streamMode: 'fast' as 'fast' | 'slow' };
   const server = http.createServer((req, res) => {
     const chunks: Buffer[] = [];
     req.on('data', (c: Buffer) => chunks.push(c));
@@ -53,6 +55,7 @@ export async function startMockServer(): Promise<MockServer> {
       }
       if (req.method === 'POST' && (url === '/v1/messages' || url === '/v1/chat/completions')) {
         state.requests++;
+        state.askBodies.push(JSON.stringify(body));
         if (state.mode === 'unauthorized') {
           res.statusCode = 401;
           res.end(JSON.stringify({ error: { type: 'authentication_error', message: 'unauthorized' } }));
@@ -129,6 +132,9 @@ export async function startMockServer(): Promise<MockServer> {
     },
     get batches() {
       return state.batches;
+    },
+    get askBodies() {
+      return state.askBodies;
     },
     setMode(mode) {
       state.mode = mode;

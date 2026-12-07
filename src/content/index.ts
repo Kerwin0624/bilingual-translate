@@ -484,8 +484,8 @@ class PageTranslator {
     const drawer = this.drawer;
     if (!drawer) return;
     const context = drawer.currentContext();
-    // 历史要在插入本轮问题与空回答之前取，否则会把它们算进去
-    const history = drawer.history().slice(0, -1);
+    // 历史要在插入本轮问题与空回答之前取，此时 turns 里就是之前的问答；不能再 slice 掉最后一条
+    const history = drawer.history();
     const sessionId = drawer.appendQuestion(question);
     drawer.beginAnswer(sessionId);
     this.streamPort?.disconnect();
