@@ -1,6 +1,6 @@
 import { ASK_SYSTEM, DEEP_SYSTEM, LIMITS, QUERY_SYSTEM, SUGGEST_SYSTEM } from '../shared/constants.ts';
-import type { AskRequest, AskResponse, DeepCard, SearchSource, Settings, SuggestRequest, SuggestResponse } from '../shared/types.ts';
-import { chatOnce, type ChatDeps } from './chat.ts';
+import type { AskRequest, AskResponse, DeepCard, ReasoningEffort, SearchSource, Settings, SuggestRequest, SuggestResponse } from '../shared/types.ts';
+import { chatOnce, chatStream, type ChatDeps } from './chat.ts';
 import { parseTranslations } from './translator.ts';
 import { activeProfile } from './settings.ts';
 import { searchTavily, type TavilyDeps, type TavilyResult } from './tavily.ts';
@@ -144,3 +144,82 @@ export async function ask(req: AskRequest, deps: AssistantDeps): Promise<AskResp
     return { ok: false, answer: '', sources, webUsed: sources.length > 0, error: e instanceof Error ? e.message : '请求失败', model, effort };
   }
 }
+
+export interface AskStreamEmit {
+  phase(phase: 'queries' | 'search' | 'thinking' | 'answer'): void;
+  thinking(delta: string): void;
+  text(delta: string): void;
+}
+
+export interface AskStreamResult {
+  answer: string;
+  sources: SearchSource[];
+  webUsed: boolean;
+  followups: string[];
+  model: string;
+  effort: ReasoningEffort;
+}
+
+/** 追问的流式版本：阶段、思考增量、正文增量通过 emit 实时吐出。 */
+export async function askStream(req: AskRequest, deps: AssistantDeps, emit: AskStreamEmit, signal: AbortSignal): Promise<AskStreamResult> {
+  const settings = await deps.getSettings();
+  const profile = activeProfile(settings);
+  const feature = settings.features.ask;
+  const model = feature.model || profile.model;
+  const effort = feature.reasoningEffort;
+
+  let results: TavilyResult[] = [];
+  let webNote = '';
+  if (feature.web) {
+    if (!settings.tavilyKey.trim()) {
+      webNote = '未配置 Tavily Key，本次未联网核对';
+    } else {
+      try {
+        emit.phase('queries');
+        const queries = await genQueries(profile, model, req.context, req.question, deps);
+        emit.phase('search');
+        const seen = new Set<string>();
+        for (const q of queries.slice(0, 3)) {
+          for (const r of await searchTavily(q, settings.tavilyKey.trim(), settings.tavilyBaseUrl, deps)) {
+            if (seen.has(r.url)) continue;
+            seen.add(r.url);
+            results.push(r);
+          }
+        }
+        results = results.slice(0, LIMITS.searchResults);
+        if (!results.length) webNote = '联网检索没有返回结果';
+      } catch (e) {
+        webNote = e instanceof Error ? e.message : '联网核对失败';
+      }
+    }
+  }
+
+  const sources: SearchSource[] = results.map((r) => ({ title: r.title, url: r.url }));
+  const user = buildUser(req.context, req.question, req.history, results);
+  emit.phase('thinking');
+  let answered = false;
+  const res = await chatStream(
+    profile,
+    model,
+    effort,
+    ASK_SYSTEM,
+    user,
+    deps,
+    {
+      onThinking: (delta) => emit.thinking(delta),
+      onText: (delta) => {
+        if (!answered) {
+          answered = true;
+          emit.phase('answer');
+        }
+        emit.text(delta);
+      },
+    },
+    signal,
+  );
+  await deps.recordUsage?.(res.promptTokens, res.completionTokens, model);
+  const suffix = webNote ? `\n\n（${webNote}）` : '';
+  const { answer, followups } = parseFollowups(res.text);
+  return { answer: answer + suffix, sources, webUsed: sources.length > 0, followups, model, effort };
+}
+
