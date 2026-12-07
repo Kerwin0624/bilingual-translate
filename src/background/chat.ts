@@ -1,4 +1,5 @@
 import { LIMITS } from '../shared/constants.ts';
+import { maxOutputTokens, thinkingParams } from '../shared/models.ts';
 import type { ApiProfile, ReasoningEffort } from '../shared/types.ts';
 
 export interface ChatDeps {
@@ -20,13 +21,12 @@ export class ChatError extends Error {
   }
 }
 
+const HARD_OUTPUT_CAP = 262144;
 const unsupportedThinking = new Set<string>();
 
-function thinkingFor(model: string, effort: ReasoningEffort): Record<string, unknown> {
-  if (unsupportedThinking.has(model)) return {};
-  if (/m3\.1/i.test(model)) return { reasoning_effort: effort === 'off' ? 'low' : effort };
-  if (/(^|[-_])m3$/i.test(model)) return { thinking: { type: effort === 'off' ? 'disabled' : 'adaptive' } };
-  return {};
+/** 测试用：清空「思考参数被拒」的记忆。 */
+export function resetChatState(): void {
+  unsupportedThinking.clear();
 }
 
 function anthropicUrl(baseUrl: string, path: string): string {
@@ -41,7 +41,7 @@ function mapStatus(status: number): ChatError {
   return new ChatError('unknown', `请求失败（HTTP ${status}）`);
 }
 
-/** 一次普通对话（非 JSON 数组模式），按配置的协议分发；思考参数被拒时去掉重试一次。 */
+/** 一次普通对话（非 JSON 数组模式），按配置的协议分发；思考参数被拒时去掉重试，输出被思考占满时提高上限重试一次。 */
 export async function chatOnce(
   profile: ApiProfile,
   model: string,
@@ -53,21 +53,24 @@ export async function chatOnce(
   if (!profile.apiKey.trim()) throw new ChatError('no-key', '未设置 API Key');
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), LIMITS.requestTimeoutMs);
+  const anthropic = profile.protocol === 'anthropic';
+  const url = anthropic ? anthropicUrl(profile.baseUrl, '/messages') : `${profile.baseUrl.replace(/\/+$/, '')}/chat/completions`;
+  const headers: Record<string, string> = anthropic
+    ? {
+        'Content-Type': 'application/json',
+        'x-api-key': profile.apiKey,
+        'anthropic-version': '2023-06-01',
+        'anthropic-dangerous-direct-browser-access': 'true',
+      }
+    : { 'Content-Type': 'application/json', Authorization: `Bearer ${profile.apiKey}` };
+  const guard = `${profile.protocol}:${model}`;
+  let extra = unsupportedThinking.has(guard) ? {} : thinkingParams(model, effort, profile.protocol);
+  let cap = maxOutputTokens(model);
+  let doubled = false;
   try {
-    let extra = thinkingFor(model, effort);
-    for (let attempt = 0; attempt < 2; attempt++) {
-      const anthropic = profile.protocol === 'anthropic';
-      const url = anthropic ? anthropicUrl(profile.baseUrl, '/messages') : `${profile.baseUrl.replace(/\/+$/, '')}/chat/completions`;
-      const headers: Record<string, string> = anthropic
-        ? {
-            'Content-Type': 'application/json',
-            'x-api-key': profile.apiKey,
-            'anthropic-version': '2023-06-01',
-            'anthropic-dangerous-direct-browser-access': 'true',
-          }
-        : { 'Content-Type': 'application/json', Authorization: `Bearer ${profile.apiKey}` };
+    for (let attempt = 0; attempt < 3; attempt++) {
       const body = anthropic
-        ? { model, max_tokens: 8192, system, messages: [{ role: 'user', content: user }], ...extra }
+        ? { model, max_tokens: cap, system, messages: [{ role: 'user', content: user }], ...extra }
         : {
             model,
             messages: [
@@ -75,19 +78,20 @@ export async function chatOnce(
               { role: 'user', content: user },
             ],
             stream: false,
-            max_completion_tokens: 8192,
+            max_completion_tokens: cap,
             ...extra,
           };
       const res = await deps.fetch(url, { method: 'POST', headers, body: JSON.stringify(body), signal: controller.signal });
       if (res.status === 400 && Object.keys(extra).length) {
-        unsupportedThinking.add(model);
+        unsupportedThinking.add(guard);
         extra = {};
         continue;
       }
       if (!res.ok) throw mapStatus(res.status);
       const json = (await res.json()) as {
-        choices?: Array<{ message?: { content?: unknown } }>;
+        choices?: Array<{ message?: { content?: unknown }; finish_reason?: string }>;
         content?: Array<{ type?: string; text?: string }>;
+        stop_reason?: string;
         usage?: { prompt_tokens?: number; completion_tokens?: number; input_tokens?: number; output_tokens?: number };
         base_resp?: { status_code?: number; status_msg?: string };
         error?: { type?: string; message?: string };
@@ -98,7 +102,7 @@ export async function chatOnce(
         if (code === 1008 || code === 2053 || code === 2067) throw new ChatError('balance', '账户余额不足');
         if (code === 1002 || code === 2045 || code === 2062) throw new ChatError('rate-limit', '请求过于频繁，请稍后重试');
         if (code === 2013 && Object.keys(extra).length) {
-          unsupportedThinking.add(model);
+          unsupportedThinking.add(guard);
           extra = {};
           continue;
         }
@@ -113,7 +117,15 @@ export async function chatOnce(
         : typeof json.choices?.[0]?.message?.content === 'string'
           ? (json.choices[0]!.message!.content as string)
           : '';
-      if (!text.trim()) throw new ChatError('format', '模型没有返回内容');
+      if (!text.trim()) {
+        const truncated = anthropic ? json.stop_reason === 'max_tokens' : json.choices?.[0]?.finish_reason === 'length';
+        if (truncated && !doubled && cap < HARD_OUTPUT_CAP) {
+          cap = Math.min(cap * 2, HARD_OUTPUT_CAP);
+          doubled = true;
+          continue;
+        }
+        throw new ChatError('format', truncated ? '思考占满输出上限，请调低思考强度' : '模型没有返回内容');
+      }
       return {
         text,
         promptTokens: json.usage?.prompt_tokens ?? json.usage?.input_tokens ?? 0,

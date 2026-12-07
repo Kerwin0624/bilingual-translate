@@ -7,7 +7,7 @@ import { searchTavily, type TavilyDeps, type TavilyResult } from './tavily.ts';
 
 export interface AssistantDeps extends ChatDeps, TavilyDeps {
   getSettings: () => Promise<Settings>;
-  recordUsage?: (promptTokens: number, completionTokens: number) => Promise<void>;
+  recordUsage?: (promptTokens: number, completionTokens: number, model: string) => Promise<void>;
 }
 
 export function parseDeep(text: string): DeepCard | null {
@@ -65,7 +65,7 @@ export async function suggest(req: SuggestRequest, deps: AssistantDeps): Promise
     const profile = activeProfile(settings);
     const model = settings.features.ask.model || profile.model;
     const res = await chatOnce(profile, model, 'off', SUGGEST_SYSTEM, `【网页原文】\n${req.context.slice(0, 2000)}`, deps);
-    await deps.recordUsage?.(res.promptTokens, res.completionTokens);
+    await deps.recordUsage?.(res.promptTokens, res.completionTokens, model);
     const questions = (parseTranslations(res.text) ?? []).map((q) => q.trim()).filter(Boolean).slice(0, 3);
     return { ok: true, questions };
   } catch (e) {
@@ -92,7 +92,7 @@ async function genQueries(profile: Parameters<typeof chatOnce>[0], model: string
   const res = await chatOnce(profile, model, 'low', QUERY_SYSTEM, `【网页原文】
 ${context.slice(0, 2000)}\n\n【问题】
 ${question}`, deps);
-  await deps.recordUsage?.(res.promptTokens, res.completionTokens);
+  await deps.recordUsage?.(res.promptTokens, res.completionTokens, model);
   return parseTranslations(res.text) ?? [];
 }
 
@@ -132,7 +132,7 @@ export async function ask(req: AskRequest, deps: AssistantDeps): Promise<AskResp
 
   try {
     const res = await chatOnce(profile, model, effort, system, user, deps);
-    await deps.recordUsage?.(res.promptTokens, res.completionTokens);
+    await deps.recordUsage?.(res.promptTokens, res.completionTokens, model);
     if (req.feature === 'deep') {
       const deep = parseDeep(res.text);
       return { ok: true, answer: deep ? deep.one : res.text.trim(), deep, sources, webUsed: sources.length > 0 };
